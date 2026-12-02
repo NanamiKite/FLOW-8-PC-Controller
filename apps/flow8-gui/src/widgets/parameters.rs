@@ -1,6 +1,7 @@
 use crate::i18n::Language;
-use crate::metrics::PARAMETER_VALUE_MIN_WIDTH;
+use crate::metrics::{GRID_VALUE_WIDTH, PARAMETER_VALUE_MIN_WIDTH};
 use crate::theme::palette;
+use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, Layout, Vec2};
 use flow8_model::{ParameterSpec, specs};
 
@@ -11,6 +12,56 @@ pub(crate) struct ParameterRowResponse {
 impl ParameterRowResponse {
     pub(crate) fn changed(&self) -> bool {
         self.user_changed
+    }
+}
+
+/// One text format for every parameter value: the step's resolution plus a
+/// negative-zero guard, so a centered Pan never reads "-0.00".
+#[derive(Clone, Copy)]
+struct ParameterFormat {
+    decimals: usize,
+}
+
+impl ParameterFormat {
+    fn new(spec: ParameterSpec) -> Self {
+        let step = spec.step.unwrap_or(0.01);
+        Self {
+            decimals: if step >= 1.0 {
+                0
+            } else if step >= 0.1 {
+                1
+            } else {
+                2
+            },
+        }
+    }
+
+    fn text(self, value: f64) -> String {
+        let resolution = 10f64.powi(-(self.decimals as i32));
+        let value = if value.abs() < resolution / 2.0 {
+            0.0
+        } else {
+            value
+        };
+        format!("{value:.prec$}", prec = self.decimals)
+    }
+
+    fn parse(self, text: &str) -> Option<f64> {
+        text.trim().replace('−', "-").parse::<f64>().ok()
+    }
+
+    fn slider<'a>(self, slider: egui::Slider<'a>) -> egui::Slider<'a> {
+        slider
+            .max_decimals(self.decimals)
+            .custom_formatter(move |value, _| self.text(value))
+            .custom_parser(move |text| self.parse(text))
+    }
+
+    fn value(self, value: egui::DragValue) -> egui::DragValue {
+        value
+            .max_decimals(self.decimals)
+            .custom_formatter(move |amount, _| self.text(amount))
+            .custom_parser(move |text| self.parse(text))
     }
 }
 
@@ -50,6 +101,79 @@ pub(crate) fn eq_gain_row(
     )
 }
 
+/// Slider cell of a three-column parameter grid. Takes the column width it
+/// is given; the value editor lives in the next cell.
+pub(crate) fn parameter_slider_cell(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    spec: ParameterSpec,
+    enabled: bool,
+) -> egui::Response {
+    let format = ParameterFormat::new(spec);
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.add(
+            format
+                .slider(egui::Slider::new(value, spec.min..=spec.max))
+                .show_value(false),
+        )
+    })
+    .inner
+}
+
+/// Fixed-width value cell of a three-column parameter grid.
+pub(crate) fn parameter_value_cell(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    spec: ParameterSpec,
+    enabled: bool,
+) -> egui::Response {
+    let format = ParameterFormat::new(spec);
+    value_cell(
+        ui,
+        format
+            .value(egui::DragValue::new(value).range(spec.min..=spec.max))
+            .speed(spec.step.unwrap_or(0.1))
+            .suffix(unit_suffix(spec)),
+        enabled,
+    )
+}
+
+/// Right-aligned value box shared by every grid row, whatever it displays.
+/// Narrow with tight padding so the slider next to it keeps its travel.
+pub(crate) fn value_cell(
+    ui: &mut egui::Ui,
+    drag_value: egui::DragValue,
+    enabled: bool,
+) -> egui::Response {
+    let scale = ui.spacing().interact_size.y / 30.0;
+    let width = GRID_VALUE_WIDTH * scale;
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.allocate_ui_with_layout(
+            Vec2::new(width, ui.spacing().interact_size.y),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                ui.spacing_mut().interact_size.x = width;
+                ui.spacing_mut().button_padding.x = (4.0 * scale).round_ui();
+                ui.add(drag_value)
+            },
+        )
+        .inner
+    })
+    .inner
+}
+
+/// Turns the slider and value cell responses of one grid row into a change.
+pub(crate) fn parameter_response(
+    ui: &egui::Ui,
+    response: egui::Response,
+    value: &mut f32,
+    original: f32,
+) -> ParameterRowResponse {
+    ParameterRowResponse {
+        user_changed: user_changed(ui, &response, value, original),
+    }
+}
+
 fn parameter_row_impl(
     ui: &mut egui::Ui,
     label: &str,
@@ -83,16 +207,17 @@ fn parameter_row_impl(
                             .clamp(36.0, 140.0 * scale);
                     ui.spacing_mut().interact_size.x = value_width;
                     ui.spacing_mut().slider_width = slider_width;
-                    let suffix = match spec.unit {
-                        flow8_model::Unit::Decibels => " dB",
-                        flow8_model::Unit::Hertz => " Hz",
-                        _ => "",
-                    };
+                    let format = ParameterFormat::new(spec);
+                    let suffix = unit_suffix(spec);
+                    let speed = spec.step.unwrap_or(0.1);
                     if slider {
                         let mut response = ui.add(
-                            egui::Slider::new(value, spec.min..=spec.max)
-                                .step_by(spec.step.unwrap_or(0.01) as f64)
-                                .suffix(suffix)
+                            format
+                                .slider(
+                                    egui::Slider::new(value, spec.min..=spec.max)
+                                        .step_by(spec.step.unwrap_or(0.01) as f64)
+                                        .suffix(suffix),
+                                )
                                 .show_value(reset_hint.is_none()),
                         );
                         if let Some(hint) = reset_hint {
@@ -104,11 +229,10 @@ fn parameter_row_impl(
                             }
                             response = response.on_hover_text(hint);
                             let value_response = ui.add(
-                                egui::DragValue::new(value)
-                                    .range(spec.min..=spec.max)
-                                    .speed(spec.step.unwrap_or(0.1))
-                                    .suffix(suffix)
-                                    .max_decimals(spec.display_decimals as usize),
+                                format
+                                    .value(egui::DragValue::new(value).range(spec.min..=spec.max))
+                                    .speed(speed)
+                                    .suffix(suffix),
                             );
                             response = if value_response.gained_focus()
                                 || value_response.has_focus()
@@ -122,11 +246,10 @@ fn parameter_row_impl(
                         response
                     } else {
                         ui.add(
-                            egui::DragValue::new(value)
-                                .range(spec.min..=spec.max)
-                                .speed(spec.step.unwrap_or(0.1))
-                                .suffix(suffix)
-                                .max_decimals(if spec.step == Some(1.0) { 0 } else { 2 }),
+                            format
+                                .value(egui::DragValue::new(value).range(spec.min..=spec.max))
+                                .speed(speed)
+                                .suffix(suffix),
                         )
                     }
                 })
@@ -135,8 +258,14 @@ fn parameter_row_impl(
             .inner
         })
         .inner;
-    // egui may mark Slider::changed when merely snapping a received device
-    // value to a display step. That is a rendering detail, not user intent.
+    ParameterRowResponse {
+        user_changed: user_changed(ui, &response, value, original),
+    }
+}
+
+/// egui may mark Slider::changed when merely snapping a received device value
+/// to a display step. Only a real gesture counts as user intent.
+fn user_changed(ui: &egui::Ui, response: &egui::Response, value: &mut f32, original: f32) -> bool {
     let pointer_edit =
         response.dragged() || response.clicked() || response.is_pointer_button_down_on();
     let keyboard_edit = (response.has_focus() || response.lost_focus())
@@ -157,14 +286,22 @@ fn parameter_row_impl(
             .into_iter()
             .any(|action| input.num_accesskit_action_requests(response.id, action) != 0)
     });
-    let user_changed = response.changed()
+    let changed = response.changed()
         && ui.is_enabled()
         && (pointer_edit || keyboard_edit || wheel_edit || accessibility_edit)
         && (*value - original).abs() > 1.0e-6;
-    if !user_changed {
+    if !changed {
         *value = original;
     }
-    ParameterRowResponse { user_changed }
+    changed
+}
+
+fn unit_suffix(spec: ParameterSpec) -> &'static str {
+    match spec.unit {
+        flow8_model::Unit::Decibels => " dB",
+        flow8_model::Unit::Hertz => " Hz",
+        _ => "",
+    }
 }
 
 pub(crate) fn committed_text(

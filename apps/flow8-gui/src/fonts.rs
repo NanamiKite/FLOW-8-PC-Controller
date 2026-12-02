@@ -10,34 +10,71 @@ struct SystemFontCandidate {
 }
 
 pub(super) fn configure_fonts(context: &egui::Context) {
-    let Some((candidate, path, bytes)) = load_system_cjk_font() else {
+    let mut fonts = egui::FontDefinitions::default();
+    insert_platform_latin_font(&mut fonts);
+    if let Some((candidate, path, bytes)) = load_system_cjk_font() {
+        let mut font_data = egui::FontData::from_owned(bytes);
+        font_data.index = candidate.collection_index;
+        fonts
+            .font_data
+            .insert("system-cjk".into(), font_data.into());
+
+        // Keep the Latin fonts first. The system CJK face is appended only as
+        // a missing-glyph fallback, which keeps English metrics stable.
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            let names = fonts.families.entry(family).or_default();
+            if !names.iter().any(|name| name == "system-cjk") {
+                names.push("system-cjk".into());
+            }
+        }
+        tracing::info!(target: "flow8_gui",
+            family = candidate.family,
+            path = %path.display(),
+            "registered system CJK font fallback"
+        );
+    } else {
         tracing::warn!(target: "flow8_gui",
             "no supported system CJK font was found; Simplified Chinese glyphs may be missing"
         );
-        return;
-    };
-
-    let mut fonts = egui::FontDefinitions::default();
-    let mut font_data = egui::FontData::from_owned(bytes);
-    font_data.index = candidate.collection_index;
-    fonts
-        .font_data
-        .insert("system-cjk".into(), font_data.into());
-
-    // Keep egui's current Latin fonts first. The system CJK face is appended
-    // only as a missing-glyph fallback, which keeps English metrics stable.
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        let names = fonts.families.entry(family).or_default();
-        if !names.iter().any(|name| name == "system-cjk") {
-            names.push("system-cjk".into());
-        }
     }
     context.set_fonts(fonts);
-    tracing::info!(target: "flow8_gui",
-        family = candidate.family,
-        path = %path.display(),
-        "registered system CJK font fallback"
+}
+
+/// egui's bundled Ubuntu-Light is thin and renders Latin text and digits soft
+/// at UI sizes. The platform UI face goes first; everything else falls back.
+fn insert_platform_latin_font(fonts: &mut egui::FontDefinitions) {
+    let Some((path, family)) = platform_latin_fonts().into_iter().next() else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(&path) else {
+        return;
+    };
+    fonts.font_data.insert(
+        "system-latin".into(),
+        egui::FontData::from_owned(bytes).into(),
     );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "system-latin".into());
+    tracing::info!(target: "flow8_gui",
+        family,
+        path = %path.display(),
+        "registered platform Latin UI font"
+    );
+}
+
+fn platform_latin_fonts() -> Vec<(PathBuf, &'static str)> {
+    let mut candidates = Vec::new();
+    #[cfg(target_os = "windows")]
+    if let Some(windows_dir) = std::env::var_os("WINDIR") {
+        candidates.push((
+            PathBuf::from(windows_dir).join("Fonts").join("segoeui.ttf"),
+            "Segoe UI",
+        ));
+    }
+    candidates
 }
 
 fn load_system_cjk_font() -> Option<(SystemFontCandidate, PathBuf, Vec<u8>)> {

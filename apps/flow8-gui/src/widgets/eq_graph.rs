@@ -1,4 +1,3 @@
-use crate::i18n::Language;
 use crate::metrics::UiMetrics;
 use crate::theme::palette;
 use crate::widgets::{accessible_slider_input, accessible_slider_node};
@@ -10,7 +9,6 @@ pub(crate) fn eq_gain_graph(
     ui: &mut egui::Ui,
     channel: &InputChannelState,
     metrics: UiMetrics,
-    language: Language,
 ) -> Option<(usize, f32)> {
     let colors = palette(ui);
     let (rect, response) = ui.allocate_exact_size(
@@ -72,11 +70,9 @@ pub(crate) fn eq_gain_graph(
                 egui::CursorIcon::ResizeVertical
             } else {
                 egui::CursorIcon::Default
-            })
-            .on_hover_text(language.tr(
-                "Drag to adjust gain; double-click to reset to 0 dB",
-                "拖动调整增益；双击归零",
-            ));
+            });
+        // No hover text here: the caption under the graph already says this,
+        // and a tooltip over the handle hides Band 1.
         let next = eq_band_control(ui, &response, index, gain, editable, rect.height());
         if let Some(gain) = next {
             edit = Some((index, gain));

@@ -10,7 +10,14 @@ mod input;
 mod output;
 
 impl Flow8App {
-    fn inspector_header(&mut self, ui: &mut egui::Ui, target: ChannelStateTarget) {
+    /// Title row of a Details card. `controls` sits right after the title so
+    /// frequent switches such as Mute/Solo stay visible without scrolling.
+    fn inspector_header(
+        &mut self,
+        ui: &mut egui::Ui,
+        target: ChannelStateTarget,
+        controls: impl FnOnce(&mut Self, &mut egui::Ui),
+    ) {
         let colors = palette(ui);
         let title = match target {
             ChannelStateTarget::Input(input) => display_name(input, self.language),
@@ -19,13 +26,16 @@ impl Flow8App {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new(title)
-                    .size(self.metrics.body_font)
+                    .size(self.metrics.title_font())
                     .strong()
                     .color(colors.text),
             );
+            controls(self, ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .button(self.language.tr("Refresh", "刷新"))
+                    .add(egui::Button::new(
+                        egui::RichText::new(self.language.tr("Refresh", "刷新")).color(colors.text),
+                    ))
                     .on_hover_text(self.language.tr("Refresh channel", "刷新通道"))
                     .clicked()
                 {

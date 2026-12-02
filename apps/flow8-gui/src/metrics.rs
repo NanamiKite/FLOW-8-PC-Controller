@@ -4,15 +4,42 @@ use eframe::egui::{self, FontId, Vec2};
 
 use crate::i18n::Language;
 
-pub(super) const UI_SCALE_MIN: f32 = 0.85;
-pub(super) const UI_SCALE_MAX: f32 = 1.40;
+pub(super) const UI_SCALE_MIN: f32 = 0.75;
+pub(super) const UI_SCALE_MAX: f32 = 1.50;
 
-pub(super) const MIXER_COMPACT_WIDTH: f32 = 1180.0;
 pub(super) const SETTINGS_CONTENT_MAX_WIDTH: f32 = 1400.0;
 pub(super) const ROUTING_CONTENT_MAX_WIDTH: f32 = 1440.0;
 pub(super) const TAB_BUTTON_MIN_WIDTH: f32 = 72.0;
 pub(super) const STATE_BUTTON_MIN_WIDTH: f32 = 52.0;
 pub(super) const PARAMETER_VALUE_MIN_WIDTH: f32 = 88.0;
+/// Value box of the three-column Details grid: narrow, with tight padding,
+/// so the slider between label and value keeps its travel.
+pub(super) const GRID_VALUE_WIDTH: f32 = 64.0;
+
+// Mixer column geometry, in logical points at 100% scale.
+pub(super) const CHANNEL_MAX_WIDTH: f32 = 168.0;
+pub(super) const INSPECTOR_MIN_WIDTH: f32 = 320.0;
+pub(super) const INSPECTOR_MAX_WIDTH: f32 = 430.0;
+pub(super) const MASTER_WIDTH: f32 = 166.0;
+pub(super) const MIXER_DIVIDER_WIDTH: f32 = 24.0;
+pub(super) const FADER_MIN_HEIGHT: f32 = 140.0;
+/// Channel strip frame: 8-point margins plus the 1-point stroke on each side.
+pub(super) const STRIP_FRAME_INSET: f32 = 18.0;
+/// The 4-point frame around the strip row inside the scroll area.
+pub(super) const STRIP_ROW_INSET: f32 = 8.0;
+/// The 48 V / STEREO slot under the channel name keeps every PAN aligned.
+pub(super) const STRIP_STATUS_HEIGHT: f32 = 16.0;
+/// The level meter is drawn between x=3 and x=14 of its slot.
+pub(super) const STRIP_METER_MIN_WIDTH: f32 = 18.0;
+/// Horizontal padding of the MUTE / SOLO buttons, so both fit a minimum strip.
+pub(super) const STRIP_BUTTON_PADDING: f32 = 4.0;
+/// Mixer scroll bars: handle width plus egui's 4-point inner margin. Every
+/// strip-row width is budgeted against the viewport minus this, because a
+/// bar that appears shrinks the viewport and would otherwise sustain itself.
+pub(super) const MIXER_SCROLL_BAR_WIDTH: f32 = 10.0;
+pub(super) const MIXER_SCROLL_BAR_ALLOCATED: f32 = MIXER_SCROLL_BAR_WIDTH + 4.0;
+/// Draggable length the Details sliders keep even at the minimum panel width.
+pub(super) const PARAMETER_SLIDER_MIN_WIDTH: f32 = 95.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct UiMetrics {
@@ -27,63 +54,143 @@ pub(super) struct UiMetrics {
 }
 
 impl UiMetrics {
-    pub(super) fn calculate(available: Vec2, _pixels_per_point: f32, user_scale: f32) -> Self {
-        let user_scale = user_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
-        let viewport_scale = (available.x / 1440.0).clamp(0.90, 1.10);
-        let scale = (user_scale * viewport_scale).clamp(UI_SCALE_MIN, 1.45);
+    pub(super) fn calculate(_available: Vec2, _pixels_per_point: f32, user_scale: f32) -> Self {
+        // The slider value is the rendered scale: persisted or hand-edited
+        // values outside the supported range load as the nearest bound.
+        let scale = user_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        // Fractional point sizes render soft; every text style lands on a whole point.
         Self {
             ui_scale: scale,
-            body_font: 14.0 * scale,
-            button_font: 13.0 * scale,
-            secondary_font: 11.0 * scale,
-            small_font: 10.0 * scale,
-            heading_font: 22.0 * scale,
+            body_font: (14.0 * scale).round(),
+            button_font: (13.0 * scale).round(),
+            secondary_font: (11.0 * scale).round().max(11.0),
+            small_font: (10.0 * scale).round(),
+            heading_font: (22.0 * scale).round(),
             control_height: (30.0 * scale).round_ui(),
             // add_space advances the cursor without rounding it. Keep scaled
             // spacing on egui's logical grid so trailing gaps stay aligned too.
             spacing: (8.0 * scale).round_ui(),
         }
     }
+
+    /// Details panel title: one step above body text.
+    pub(super) fn title_font(self) -> f32 {
+        (self.body_font * 1.15).round()
+    }
+
+    /// Parameter labels: one step below body text, never under 11 points.
+    pub(super) fn label_font(self) -> f32 {
+        (self.body_font * 0.9).round().max(11.0)
+    }
+}
+
+/// Fixed strip rows shared by every channel and the master, so the fader
+/// area is whatever the viewport leaves after them.
+pub(super) fn strip_header_height(ui: UiMetrics, show_icons: bool) -> f32 {
+    ((if show_icons { 182.0 } else { 152.0 }) * ui.ui_scale).round_ui()
+}
+
+/// dB readout, MUTE/SOLO and the EQ/COMP badges, with two 3-point gaps.
+pub(super) fn strip_footer_height(ui: UiMetrics) -> f32 {
+    (ui.body_font * 1.5).round_ui()
+        + ui.control_height
+        + (ui.button_font * 1.5).round_ui()
+        + 2.0 * (3.0 + ui.spacing)
+}
+
+pub(super) fn strip_fixed_height(ui: UiMetrics, show_icons: bool) -> f32 {
+    2.0 * STRIP_ROW_INSET * ui.ui_scale
+        + STRIP_FRAME_INSET
+        + strip_header_height(ui, show_icons)
+        + strip_footer_height(ui)
+        + 2.0 * ui.spacing
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct LayoutMetrics {
-    pub(super) fader_height: f32,
     pub(super) channel_width: f32,
+    pub(super) fader_height: f32,
     pub(super) inspector_width: f32,
-    pub(super) compact: bool,
+    pub(super) channel_area: f32,
+    /// Gap between strips; wider than the spacing only when capped strips
+    /// leave spare width.
+    pub(super) strip_gap: f32,
+    /// Leading space that centers whatever spare the wider gaps did not use.
+    pub(super) strip_leading: f32,
+    /// The strips do not fit side by side and scroll horizontally.
     pub(super) mixer_scrolls: bool,
+    /// Even the minimum fader leaves the strips taller than the viewport.
+    pub(super) strips_overflow: bool,
 }
 
 impl LayoutMetrics {
-    pub(super) fn calculate(available: Vec2, ui: UiMetrics, visible_channels: usize) -> Self {
-        let available_width = available.x.max(0.0);
-        let compact = available_width < MIXER_COMPACT_WIDTH * ui.ui_scale;
-        let wide = available_width >= 1760.0 * ui.ui_scale;
-        let inspector_width = (available_width * if wide { 0.24 } else { 0.27 })
-            .clamp(290.0 * ui.ui_scale, 430.0 * ui.ui_scale)
-            .round_ui();
-        let channel_area = if compact {
-            available_width
-        } else {
-            (available_width - inspector_width - ui.spacing).max(0.0)
-        };
-        let channel_min_width = 100.0 * ui.ui_scale;
-        let channel_max_width = 146.0 * ui.ui_scale;
+    /// `available` is the strip row: the full mixer width and the height
+    /// left below the INPUTS header. `min_channel_width` is what one strip
+    /// needs for its fader and meter side by side.
+    pub(super) fn calculate(
+        available: Vec2,
+        ui: UiMetrics,
+        visible_channels: usize,
+        inspector_open: bool,
+        show_icons: bool,
+        min_channel_width: f32,
+    ) -> Self {
+        let scale = ui.ui_scale;
+        let wide = available.x >= 1760.0 * scale;
         let channels = visible_channels.max(1) as f32;
-        let gaps = ui.spacing * (channels - 1.0);
-        let natural_channel_width = ((channel_area - gaps) / channels).max(0.0);
-        let fader_height = (available.y - 290.0 * ui.ui_scale)
-            .clamp(160.0 * ui.ui_scale, 320.0 * ui.ui_scale)
-            .round_ui();
+        let gaps = (channels - 1.0).max(1.0);
+        // Same rounding as the frame around the strip row.
+        let inset = 2.0 * (STRIP_ROW_INSET * scale).round_ui();
+        let dividers = MIXER_DIVIDER_WIDTH * scale * if inspector_open { 2.0 } else { 1.0 };
+        let area_for = |inspector: f32| {
+            (available.x - MASTER_WIDTH * scale - inspector - dividers)
+                .max(0.0)
+                .round_ui()
+        };
+        // A scrollbar shrinks the viewport by its own width, so the strips are
+        // budgeted against the smaller viewport: content that exactly fills
+        // the larger one would otherwise keep a bar alive forever.
+        let budget_for =
+            |inspector: f32| (area_for(inspector) - MIXER_SCROLL_BAR_ALLOCATED).max(0.0);
+        let strips_min = min_channel_width * channels + ui.spacing * gaps + inset;
+        let inspector_width = if inspector_open {
+            let preferred = (available.x * if wide { 0.24 } else { 0.27 })
+                .clamp(INSPECTOR_MIN_WIDTH * scale, INSPECTOR_MAX_WIDTH * scale)
+                .round_ui();
+            // Give the strips room before making them scroll: drop the
+            // inspector to its minimum when that is enough.
+            let minimum = (INSPECTOR_MIN_WIDTH * scale).round_ui();
+            if budget_for(preferred) >= strips_min || budget_for(minimum) < strips_min {
+                preferred
+            } else {
+                minimum
+            }
+        } else {
+            0.0
+        };
+        let channel_area = area_for(inspector_width);
+        let budget = budget_for(inspector_width);
+        let natural_width = ((budget - inset - ui.spacing * gaps) / channels).max(0.0);
+        let channel_width = natural_width.clamp(min_channel_width, CHANNEL_MAX_WIDTH * scale);
+        // Capped strips leave spare width: spread it into the gaps first so the
+        // row still reaches MAIN MASTER, then center what is left.
+        let spare =
+            (budget - inset - (channel_width + ui.spacing) * channels + ui.spacing).max(0.0);
+        let strip_gap = (ui.spacing + spare / gaps).min(3.0 * ui.spacing);
+        let strip_leading = ((spare - (strip_gap - ui.spacing) * gaps) / 2.0).max(0.0);
+        let fixed_height = strip_fixed_height(ui, show_icons);
+        let min_fader = FADER_MIN_HEIGHT * scale;
         Self {
-            fader_height,
-            channel_width: natural_channel_width
-                .clamp(channel_min_width, channel_max_width)
-                .round_ui(),
+            // Floor: rounding up would make the strips a fraction taller or
+            // wider than the viewport and trigger a spurious scrollbar.
+            channel_width: channel_width.floor(),
+            fader_height: (available.y - fixed_height).max(min_fader).floor(),
             inspector_width,
-            compact,
-            mixer_scrolls: natural_channel_width < channel_min_width,
+            channel_area,
+            strip_gap: strip_gap.floor(),
+            strip_leading: strip_leading.floor(),
+            mixer_scrolls: natural_width < min_channel_width,
+            strips_overflow: available.y - fixed_height < min_fader,
         }
     }
 }
