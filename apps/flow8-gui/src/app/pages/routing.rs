@@ -1,9 +1,9 @@
 use super::inspector::fx_setup_values;
-use crate::app::Flow8App;
+use crate::app::{Flow8App, RoutingTab};
 use crate::i18n::{Language, destination_name, waiting_for_device_text};
 use crate::metrics::{ROUTING_CONTENT_MAX_WIDTH, STATE_BUTTON_MIN_WIDTH, UiMetrics};
 use crate::theme::{card_frame, palette, section_heading};
-use crate::widgets::setting_button_sized;
+use crate::widgets::{setting_button_sized, state_button_sized};
 use eframe::egui::containers::frame::Prepared;
 use eframe::egui::{self, Align, Color32, FontId, Layout, Vec2};
 use flow8_core::{KnownSetting, SemanticCommand};
@@ -14,31 +14,67 @@ use flow8_model::{
 
 impl Flow8App {
     pub(in crate::app) fn routing_page(&mut self, ui: &mut egui::Ui) {
-        let colors = palette(ui);
         let width = (ui.available_width() - 48.0).clamp(0.0, ROUTING_CONTENT_MAX_WIDTH);
-        let layout = RoutingLayout::new(ui, width, self.metrics, self.language);
         ui.add_space(20.0);
         ui.with_layout(Layout::top_down(Align::Center), |ui| {
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.heading(
-                    egui::RichText::new(self.language.tr("Routing & Outputs", "路由与输出"))
-                        .color(colors.text),
-                );
+                self.routing_tabs(ui);
                 ui.add_space(12.0);
-                self.routing_card_pair(
-                    ui,
-                    layout,
-                    Self::usb_routing_card,
-                    Self::monitor_routing_card,
-                );
-                ui.add_space(layout.gap);
-                self.routing_card_pair(
-                    ui,
-                    layout,
-                    Self::fx_return_routing_card,
-                    Self::physical_output_routing_card,
-                );
+                match self.routing_tab {
+                    RoutingTab::Routing => self.routing_config(ui, width),
+                    RoutingTab::Matrix => self.topology_content(ui, width),
+                }
             });
+        });
+    }
+
+    fn routing_config(&mut self, ui: &mut egui::Ui, width: f32) {
+        let layout = RoutingLayout::new(ui, width, self.metrics, self.language);
+        self.routing_card_pair(
+            ui,
+            layout,
+            Self::usb_routing_card,
+            Self::monitor_routing_card,
+        );
+        ui.add_space(layout.gap);
+        self.routing_card_pair(
+            ui,
+            layout,
+            Self::fx_return_routing_card,
+            Self::physical_output_routing_card,
+        );
+    }
+
+    fn routing_tabs(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
+        let tabs = [
+            (RoutingTab::Routing, self.language.tr("Routing", "路由设置")),
+            (
+                RoutingTab::Matrix,
+                self.language.tr("Audio Matrix", "音频矩阵"),
+            ),
+        ];
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let button_padding = 2.0 * ui.spacing().button_padding.x + 4.0;
+        let tab_width = tabs
+            .iter()
+            .map(|(_, label)| {
+                ui.painter()
+                    .layout_no_wrap((*label).to_owned(), font.clone(), colors.text)
+                    .size()
+                    .x
+            })
+            .fold(STATE_BUTTON_MIN_WIDTH - button_padding, f32::max)
+            + button_padding;
+        let size = Vec2::new(tab_width.ceil(), self.metrics.control_height);
+        ui.horizontal(|ui| {
+            for (tab, label) in tabs {
+                if state_button_sized(ui, self.routing_tab == tab, label, colors.blue, size)
+                    .clicked()
+                {
+                    self.routing_tab = tab;
+                }
+            }
         });
     }
 

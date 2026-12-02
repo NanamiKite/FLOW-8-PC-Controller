@@ -26,10 +26,15 @@ impl Flow8App {
                         Vec2::new(content_width, 0.0),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            ui.heading(
-                                egui::RichText::new(self.language.tr("Preferences", "偏好设置"))
+                            ui.horizontal(|ui| {
+                                self.setup_back_button(ui);
+                                ui.heading(
+                                    egui::RichText::new(
+                                        self.language.tr("Preferences", "偏好设置"),
+                                    )
                                     .color(colors.text),
-                            );
+                                );
+                            });
                             ui.add_space(12.0);
                             let settings = self.store.state.routing.settings.clone();
                             let grid = SettingsGridLayout::calculate(

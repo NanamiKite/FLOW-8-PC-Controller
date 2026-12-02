@@ -3,7 +3,7 @@ use crate::fonts::configure_fonts;
 use crate::i18n::{Language, native_stage_text, session_phase_text};
 use crate::metrics::UiMetrics;
 use crate::theme::{configure_style, palette};
-use eframe::egui::{self, Align, Layout, Vec2};
+use eframe::egui::{self, Vec2};
 use flow8_ble::{DeviceCommand, DeviceEvent, DeviceRuntime, NativeConnectionStage, SessionPhase};
 use flow8_core::{Flow8Store, SemanticCommand, SessionState};
 use flow8_model::{EvidenceStatus, InputChannelState, MixBusId, MixDestination, specs};
@@ -20,15 +20,19 @@ mod tests;
 enum Page {
     Mixer,
     Stage,
-    Fx1,
-    Fx2,
-    Monitor1,
-    Monitor2,
-    Main,
-    MainOut,
     Routing,
     Snapshots,
     Settings,
+}
+
+impl Page {
+    const SETUP_PAGES: [Self; 2] = [Self::Snapshots, Self::Settings];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoutingTab {
+    Routing,
+    Matrix,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +161,8 @@ fn input_eq_modified(channel: &InputChannelState, initial: Option<&[EqBandSnapsh
 pub(crate) struct Flow8App {
     store: Flow8Store,
     page: Page,
+    routing_tab: RoutingTab,
+    setup_return_page: Page,
     language: Language,
     message: String,
     runtime: DeviceRuntime,
@@ -206,6 +212,8 @@ impl Flow8App {
         Self {
             store: Flow8Store::disconnected(),
             page: Page::Mixer,
+            routing_tab: RoutingTab::Routing,
+            setup_return_page: Page::Mixer,
             language: Language::English,
             message: "Disconnected · Connect to FLOW 8 to load the current mixer state".into(),
             runtime,
@@ -594,69 +602,43 @@ impl eframe::App for Flow8App {
             ui.ctx().request_repaint_after(Duration::from_millis(33));
         }
 
-        ui.set_min_size(ui.available_size());
         ui.painter().rect_filled(ui.max_rect(), 0.0, colors.bg);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            self.connection_bar(ui);
-            self.layer_bar(ui);
-            self.clear_stale_confirmation();
-            if self.device_controls_ready() && self.page == Page::Snapshots {
-                if !self.snapshot_names_requested {
-                    self.dispatch(SemanticCommand::RequestSnapshotNames);
-                    self.snapshot_names_requested = true;
-                }
-            } else {
-                self.snapshot_names_requested = false;
+        ui.spacing_mut().item_spacing = Vec2::splat(self.metrics.spacing);
+        // Panels span the full window width; show the bottom bar before the
+        // page so the page cannot grow underneath it.
+        self.connection_bar(ui);
+        self.layer_bar(ui);
+        self.status_bar(ui);
+        self.clear_stale_confirmation();
+        if self.device_controls_ready() && self.page == Page::Snapshots {
+            if !self.snapshot_names_requested {
+                self.dispatch(SemanticCommand::RequestSnapshotNames);
+                self.snapshot_names_requested = true;
             }
-            ui.spacing_mut().item_spacing = Vec2::splat(self.metrics.spacing);
-            let device_ready = self.device_controls_ready();
-            match self.page {
-                Page::Mixer
-                | Page::Fx1
-                | Page::Fx2
-                | Page::Monitor1
-                | Page::Monitor2
-                | Page::Main => {
-                    self.mixer(ui);
-                }
-                Page::Stage => {
-                    ui.add_enabled_ui(device_ready, |ui| self.stage_page(ui));
-                }
-                Page::MainOut => {
-                    self.main_out_page(ui);
-                }
-                Page::Routing => {
-                    egui::ScrollArea::vertical()
-                        .id_salt("routing-scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            self.routing_page(ui);
-                        });
-                }
-                Page::Snapshots => {
-                    egui::ScrollArea::vertical()
-                        .id_salt("snapshots-scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            self.snapshots_page(ui);
-                        });
-                }
-                Page::Settings => self.settings_page(ui),
-            }
-            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                egui::Frame::new()
-                    .fill(colors.toolbar_surface)
-                    .inner_margin(egui::Margin::symmetric(18, 7))
+        } else {
+            self.snapshot_names_requested = false;
+        }
+        match self.page {
+            Page::Mixer => self.mixer(ui),
+            Page::Stage => self.stage_page(ui),
+            Page::Routing => {
+                egui::ScrollArea::vertical()
+                    .id_salt("routing-scroll")
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(&self.message)
-                                .size(10.0)
-                                .color(colors.secondary),
-                        );
+                        self.routing_page(ui);
                     });
-            });
-        });
+            }
+            Page::Snapshots => {
+                egui::ScrollArea::vertical()
+                    .id_salt("snapshots-scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.snapshots_page(ui);
+                    });
+            }
+            Page::Settings => self.settings_page(ui),
+        }
         self.confirmation_dialog(ui.ctx());
         // Request the APK-defined meter sources once after Ready and when the
         // displayed destination changes. 0x38 itself contains no meter values.

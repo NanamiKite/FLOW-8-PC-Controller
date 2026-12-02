@@ -1,4 +1,4 @@
-use crate::metrics::{DESTINATION_BUTTON_MIN_WIDTH, STATE_BUTTON_MIN_WIDTH, TAB_BUTTON_MIN_WIDTH};
+use crate::metrics::{STATE_BUTTON_MIN_WIDTH, TAB_BUTTON_MIN_WIDTH};
 use crate::theme::palette;
 use eframe::egui::{self, Color32, Response, Stroke, StrokeKind, Vec2};
 
@@ -24,38 +24,6 @@ pub(crate) fn small_tab(
             stroke: Stroke::new(0.0, Color32::TRANSPARENT),
             radius: 5,
             min_width: TAB_BUTTON_MIN_WIDTH,
-        },
-    )
-}
-
-pub(crate) fn destination_button(ui: &mut egui::Ui, selected: bool, label: &str) -> Response {
-    let colors = palette(ui);
-    selection_button(
-        ui,
-        selected,
-        label,
-        colors.yellow,
-        SelectionButtonStyle {
-            text: if selected {
-                colors.destination_active_text
-            } else {
-                colors.secondary
-            },
-            fill: if selected {
-                colors.destination_active_fill
-            } else {
-                colors.surface_alt
-            },
-            stroke: Stroke::new(
-                1.0,
-                if selected {
-                    colors.yellow
-                } else {
-                    colors.border
-                },
-            ),
-            radius: 6,
-            min_width: DESTINATION_BUTTON_MIN_WIDTH,
         },
     )
 }

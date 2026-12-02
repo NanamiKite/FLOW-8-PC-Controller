@@ -25,16 +25,15 @@ impl Flow8App {
         let metrics = self.metrics;
         let device_ready = self.device_controls_ready();
         ui.add_space(metrics.spacing);
+        // At the 1040-point minimum window width the label, the five bus tabs
+        // and the Details toggle fit on one row, so Details keeps its own column.
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new(format!(
-                    "{} → {}",
-                    self.language.tr("INPUTS", "输入"),
-                    destination_name(self.store.state.selected_destination),
-                ))
-                .strong()
-                .color(colors.yellow),
+                egui::RichText::new(self.language.tr("INPUTS →", "输入 →"))
+                    .strong()
+                    .color(colors.yellow),
             );
+            self.bus_buttons(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.toggle_value(
                     &mut self.inspector_open,
@@ -44,11 +43,9 @@ impl Flow8App {
         });
         ui.add_space(metrics.spacing);
 
-        // Reserve space for the existing status line. Each column owns its scrolling.
-        let available = Vec2::new(
-            ui.available_width(),
-            (ui.available_height() - 40.0).max(80.0),
-        );
+        // Each column owns its scrolling; the shell's bottom panel already
+        // reserves the status bar.
+        let available = Vec2::new(ui.available_width(), ui.available_height().max(80.0));
         let visible_channels = InputId::ALL
             .iter()
             .filter(|id| self.preferences.channel_visible[id.index()])

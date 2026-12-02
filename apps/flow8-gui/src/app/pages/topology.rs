@@ -2,7 +2,6 @@ use crate::app::Flow8App;
 use crate::i18n::{
     channel_number, destination_name, display_name, headphone_source_text, tap_point_text,
 };
-use crate::metrics::TOPOLOGY_CONTENT_MAX_WIDTH;
 use crate::theme::{card_frame, palette, section_heading, topology_bus_color};
 use crate::widgets::fader_level_text;
 use eframe::egui::containers::frame::Prepared;
@@ -10,105 +9,92 @@ use eframe::egui::{self, Align, FontId, Layout, Vec2};
 use flow8_model::{FxId, InputId, MixDestination};
 
 impl Flow8App {
-    pub(in crate::app) fn main_out_page(&mut self, ui: &mut egui::Ui) {
+    /// Read-only send matrix and output summary, shown as the ROUTING
+    /// "Audio Matrix" tab. The caller owns scrolling and the content width.
+    pub(in crate::app) fn topology_content(&self, ui: &mut egui::Ui, content_width: f32) {
         let colors = palette(ui);
-        egui::ScrollArea::vertical()
-            .id_salt("main-out-topology-scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.add_space(18.0);
-                let content_width =
-                    (ui.available_width() - 36.0).clamp(0.0, TOPOLOGY_CONTENT_MAX_WIDTH);
-                ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(content_width, 0.0),
-                        Layout::top_down(Align::Min),
-                        |ui| {
-                            ui.heading(
-                                egui::RichText::new(
-                                    self.language.tr("Audio routing", "音频路由拓扑"),
-                                )
-                                .color(colors.text),
-                            );
-                            ui.add_space(12.0);
-                            let scale = self.metrics.ui_scale;
-                            let gap = 2.0 * self.metrics.spacing;
-                            // Include each card's margins, the complete send matrix,
-                            // and the longest output row before choosing two columns.
-                            let sends_min = (200.0 + 5.0 * 88.0 + 5.0 * 8.0) * scale + 26.0;
-                            let measure = |text: &str| {
-                                ui.painter()
-                                    .layout_no_wrap(
-                                        text.to_owned(),
-                                        FontId::proportional(self.metrics.body_font),
-                                        colors.text,
-                                    )
-                                    .size()
-                                    .x
-                            };
-                            // Measurement only, not a fallback device value.
-                            let output_label = format!(
-                                "MONITOR OUT 2 · −89.5 dB · {}",
-                                self.language.tr("Muted", "已静音"),
-                            );
-                            let outputs_min = measure("MON2")
-                                + measure("→")
-                                + measure(&output_label)
-                                + 28.0 * scale
-                                + 26.0;
-                            if content_width >= sends_min + outputs_min + gap {
-                                let outputs_width = outputs_min
-                                    .max(content_width * 0.30)
-                                    .min(content_width - sends_min - gap)
-                                    .floor();
-                                let sends_width = content_width - outputs_width - gap;
-                                ui.horizontal_top(|ui| {
-                                    ui.spacing_mut().item_spacing.x = gap;
-                                    let sends = ui
-                                        .allocate_ui_with_layout(
-                                            Vec2::new(sends_width, 0.0),
-                                            Layout::top_down(Align::Min),
-                                            |ui| {
-                                                let card = self.topology_sends_card(ui);
-                                                card.allocate_space(ui);
-                                                card
-                                            },
-                                        )
-                                        .inner;
-                                    let outputs = ui
-                                        .allocate_ui_with_layout(
-                                            Vec2::new(outputs_width, 0.0),
-                                            Layout::top_down(Align::Min),
-                                            |ui| {
-                                                let card = self.topology_outputs_card(ui);
-                                                card.allocate_space(ui);
-                                                card
-                                            },
-                                        )
-                                        .inner;
-                                    // Align only the frames to this row's natural
-                                    // maximum; keep the content and spacing intact.
-                                    let height = sends
-                                        .content_ui
-                                        .min_rect()
-                                        .height()
-                                        .max(outputs.content_ui.min_rect().height());
-                                    for mut card in [sends, outputs] {
-                                        let mut rect = card.content_ui.min_rect();
-                                        rect.max.y = rect.min.y + height;
-                                        card.content_ui.expand_to_include_rect(rect);
-                                        card.paint(ui);
-                                    }
-                                });
-                            } else {
-                                self.topology_sends_card(ui).end(ui);
-                                ui.add_space(12.0);
-                                self.topology_outputs_card(ui).end(ui);
-                            }
-                        },
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(content_width, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    let scale = self.metrics.ui_scale;
+                    let gap = 2.0 * self.metrics.spacing;
+                    // Include each card's margins, the complete send matrix,
+                    // and the longest output row before choosing two columns.
+                    let sends_min = (200.0 + 5.0 * 88.0 + 5.0 * 8.0) * scale + 26.0;
+                    let measure = |text: &str| {
+                        ui.painter()
+                            .layout_no_wrap(
+                                text.to_owned(),
+                                FontId::proportional(self.metrics.body_font),
+                                colors.text,
+                            )
+                            .size()
+                            .x
+                    };
+                    // Measurement only, not a fallback device value.
+                    let output_label = format!(
+                        "MONITOR OUT 2 · −89.5 dB · {}",
+                        self.language.tr("Muted", "已静音"),
                     );
-                });
-            });
+                    let outputs_min = measure("MON2")
+                        + measure("→")
+                        + measure(&output_label)
+                        + 28.0 * scale
+                        + 26.0;
+                    if content_width >= sends_min + outputs_min + gap {
+                        let outputs_width = outputs_min
+                            .max(content_width * 0.30)
+                            .min(content_width - sends_min - gap)
+                            .floor();
+                        let sends_width = content_width - outputs_width - gap;
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            let sends = ui
+                                .allocate_ui_with_layout(
+                                    Vec2::new(sends_width, 0.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        let card = self.topology_sends_card(ui);
+                                        card.allocate_space(ui);
+                                        card
+                                    },
+                                )
+                                .inner;
+                            let outputs = ui
+                                .allocate_ui_with_layout(
+                                    Vec2::new(outputs_width, 0.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        let card = self.topology_outputs_card(ui);
+                                        card.allocate_space(ui);
+                                        card
+                                    },
+                                )
+                                .inner;
+                            // Align only the frames to this row's natural
+                            // maximum; keep the content and spacing intact.
+                            let height = sends
+                                .content_ui
+                                .min_rect()
+                                .height()
+                                .max(outputs.content_ui.min_rect().height());
+                            for mut card in [sends, outputs] {
+                                let mut rect = card.content_ui.min_rect();
+                                rect.max.y = rect.min.y + height;
+                                card.content_ui.expand_to_include_rect(rect);
+                                card.paint(ui);
+                            }
+                        });
+                    } else {
+                        self.topology_sends_card(ui).end(ui);
+                        ui.add_space(12.0);
+                        self.topology_outputs_card(ui).end(ui);
+                    }
+                },
+            );
+        });
     }
 
     fn topology_sends_card(&self, ui: &mut egui::Ui) -> Prepared {
