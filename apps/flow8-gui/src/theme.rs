@@ -112,6 +112,12 @@ pub(super) fn palette(ui: &egui::Ui) -> Palette {
     if ui.visuals().dark_mode { DARK } else { LIGHT }
 }
 
+/// Scroll bar handle grays for both themes: quiet at rest, brighter only
+/// while the bar is hovered or dragged.
+pub(super) const SCROLL_HANDLE_REST: Color32 = Color32::from_gray(112);
+pub(super) const SCROLL_HANDLE_HOVER: Color32 = Color32::from_gray(150);
+pub(super) const SCROLL_HANDLE_DRAG: Color32 = Color32::from_gray(190);
+
 pub(super) fn card_frame(ui: &egui::Ui) -> egui::Frame {
     let colors = palette(ui);
     egui::Frame::new()

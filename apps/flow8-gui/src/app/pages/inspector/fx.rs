@@ -19,6 +19,7 @@ impl Flow8App {
             self.inspector_header(
                 ui,
                 ChannelStateTarget::Destination(self.store.state.selected_destination),
+                |_, _| (),
             );
             self.fx_header_controls(ui, fx_id, effect);
             self.fx_preset_controls(ui, fx_id, index, effect);

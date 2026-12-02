@@ -6,10 +6,14 @@ use crate::app::pages::snapshots::{
 use crate::app::{Flow8App, Page, RoutingTab};
 use crate::fonts::configure_fonts;
 use crate::i18n::Language;
-use crate::metrics::{LayoutMetrics, SnapshotGridLayout, UiMetrics};
+use crate::metrics::{
+    CHANNEL_MAX_WIDTH, FADER_MIN_HEIGHT, INSPECTOR_MIN_WIDTH, LayoutMetrics, SnapshotGridLayout,
+    UI_SCALE_MAX, UI_SCALE_MIN, UiMetrics,
+};
 use crate::theme::configure_style;
 use crate::widgets::{
     FADER_SCALE, FaderGesture, fader_level_text, fader_sized, fader_thumb_y, fader_value_at_y,
+    parse_route_level,
 };
 use eframe::egui::{self, Align, Layout, Pos2, Rect, Vec2};
 use flow8_core::{Flow8Store, SemanticCommand, SessionState};
@@ -598,16 +602,127 @@ fn all_pages_render_in_english_and_simplified_chinese() {
 }
 
 #[test]
+fn ui_scale_clamps_to_the_supported_range() {
+    let window = Vec2::new(1440.0, 920.0);
+    assert_eq!(
+        UiMetrics::calculate(window, 1.0, 0.5).ui_scale,
+        UI_SCALE_MIN
+    );
+    assert_eq!(UiMetrics::calculate(window, 1.0, 0.85).ui_scale, 0.85);
+    assert_eq!(
+        UiMetrics::calculate(window, 1.0, 1.99).ui_scale,
+        UI_SCALE_MAX
+    );
+    let shrunk = UiMetrics::calculate(window, 1.0, 0.80);
+    assert!(shrunk.body_font < 14.0 && shrunk.control_height < 30.0);
+    // The slider value is the rendered scale: window size no longer scales it.
+    for size in [Vec2::new(1040.0, 700.0), Vec2::new(2560.0, 1080.0)] {
+        assert_eq!(UiMetrics::calculate(size, 1.0, 1.0).ui_scale, 1.0);
+        assert_eq!(UiMetrics::calculate(size, 1.0, 1.2).ui_scale, 1.2);
+    }
+}
+
+#[test]
+fn route_db_text_round_trips_through_the_display_curve() {
+    for normalized in [0.3, 0.5, 0.75, 0.9, 1.0] {
+        let text = format!("{} dB", fader_level_text(normalized));
+        let back = parse_route_level(&text).unwrap_or(-1.0);
+        assert!(
+            (back as f32 - normalized).abs() < 0.02,
+            "{normalized} -> {text:?} -> {back}"
+        );
+    }
+    assert_eq!(parse_route_level("−∞ dB"), Some(0.0));
+    assert_eq!(parse_route_level("garbage"), None);
+}
+
+#[test]
 fn responsive_metrics_scale_fonts_controls_and_mixer_widths() {
+    // Fader labels, the gap, the meter and the strip frame at 100%.
+    const MIN_STRIP: f32 = 126.0;
     let compact = UiMetrics::calculate(Vec2::new(1040.0, 700.0), 1.0, 1.0);
     let enlarged = UiMetrics::calculate(Vec2::new(1040.0, 700.0), 1.0, 1.40);
     assert!(enlarged.body_font > compact.body_font);
     assert!(enlarged.control_height > compact.control_height);
-    let compact_layout = LayoutMetrics::calculate(Vec2::new(650.0, 700.0), compact, 7);
-    let wide_layout = LayoutMetrics::calculate(Vec2::new(1600.0, 900.0), enlarged, 7);
-    assert!(compact_layout.mixer_scrolls);
-    assert!(!wide_layout.mixer_scrolls);
-    assert!(wide_layout.channel_width <= 146.0 * enlarged.ui_scale);
+
+    let narrow =
+        LayoutMetrics::calculate(Vec2::new(650.0, 700.0), compact, 7, true, true, MIN_STRIP);
+    assert!(narrow.mixer_scrolls);
+    assert_eq!(narrow.channel_width, MIN_STRIP);
+
+    let wide = LayoutMetrics::calculate(
+        Vec2::new(1920.0, 1080.0),
+        enlarged,
+        7,
+        true,
+        true,
+        MIN_STRIP,
+    );
+    assert!(!wide.mixer_scrolls);
+    assert!(wide.channel_width <= CHANNEL_MAX_WIDTH * enlarged.ui_scale);
+    assert!(wide.channel_width > MIN_STRIP);
+    // No upper clamp: a tall window keeps lengthening the fader.
+    assert!(wide.fader_height > 320.0 * enlarged.ui_scale);
+
+    // With the inspector closed the strips get its column as well.
+    let collapsed = LayoutMetrics::calculate(
+        Vec2::new(1920.0, 1080.0),
+        enlarged,
+        7,
+        false,
+        false,
+        MIN_STRIP,
+    );
+    assert_eq!(collapsed.inspector_width, 0.0);
+    assert!(collapsed.channel_area > wide.channel_area);
+
+    let short =
+        LayoutMetrics::calculate(Vec2::new(1600.0, 300.0), enlarged, 7, true, true, MIN_STRIP);
+    assert!(short.strips_overflow);
+    assert!((short.fader_height - FADER_MIN_HEIGHT * enlarged.ui_scale).abs() < 0.5);
+
+    let base = UiMetrics::calculate(Vec2::new(1440.0, 920.0), 1.0, 1.0);
+    assert_eq!(base.ui_scale, 1.0);
+
+    // Capped strips on a wide window: gaps widen up to 3x, the rest is centered,
+    // and the row still fits the channel area.
+    let capped =
+        LayoutMetrics::calculate(Vec2::new(1896.0, 900.0), base, 7, false, true, MIN_STRIP);
+    assert!((capped.channel_width - CHANNEL_MAX_WIDTH).abs() < 0.5);
+    assert_eq!(capped.strip_gap, 3.0 * base.spacing);
+    assert!(capped.strip_leading > 0.0);
+    let row = 16.0 + capped.strip_leading + 7.0 * capped.channel_width + 6.0 * capped.strip_gap;
+    assert!(
+        row <= capped.channel_area + 1.0,
+        "row {row} exceeds {}",
+        capped.channel_area
+    );
+
+    // Exact fill keeps the default gap and no leading space.
+    let filled =
+        LayoutMetrics::calculate(Vec2::new(1416.0, 900.0), base, 7, false, true, MIN_STRIP);
+    assert_eq!(filled.strip_gap, base.spacing);
+    assert_eq!(filled.strip_leading, 0.0);
+}
+
+#[test]
+fn inspector_gives_up_its_width_before_the_strips_scroll() {
+    let base = UiMetrics::calculate(Vec2::new(1440.0, 920.0), 1.0, 1.0);
+    let shrunk = UiMetrics::calculate(Vec2::new(1440.0, 920.0), 1.0, 0.85);
+    let min_at_85 = 121.0;
+
+    // 100%: even the minimum inspector leaves no room, so the strips scroll
+    // and the inspector keeps its preferred width.
+    let full = LayoutMetrics::calculate(Vec2::new(1416.0, 900.0), base, 7, true, true, 126.0);
+    assert!(full.mixer_scrolls);
+    assert!(full.inspector_width > INSPECTOR_MIN_WIDTH);
+
+    // 85%: dropping the inspector to its minimum makes seven strips fit.
+    let small =
+        LayoutMetrics::calculate(Vec2::new(1416.0, 900.0), shrunk, 7, true, true, min_at_85);
+    assert!(!small.mixer_scrolls);
+    assert!((small.inspector_width - INSPECTOR_MIN_WIDTH * shrunk.ui_scale).abs() < 1.0);
+    assert!(small.channel_width >= min_at_85);
 }
 
 #[test]

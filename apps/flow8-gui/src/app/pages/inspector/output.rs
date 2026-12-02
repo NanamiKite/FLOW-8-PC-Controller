@@ -19,6 +19,7 @@ impl Flow8App {
             self.inspector_header(
                 ui,
                 ChannelStateTarget::Destination(self.store.state.selected_destination),
+                |_, _| (),
             );
             self.bus_header_controls(ui, bus_id, bus);
             self.bus_dynamics_controls(ui, bus_id, bus);

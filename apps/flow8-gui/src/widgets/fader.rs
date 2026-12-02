@@ -65,6 +65,11 @@ impl FaderGesture {
 const FADER_MUTE_GAP: f32 = 0.07;
 const FADER_TRACK_CENTER_X: f32 = 26.0;
 const FADER_THUMB_WIDTH: f32 = 29.0;
+// Ticks and labels start clear of the moving thumb, not just of the rail.
+const FADER_THUMB_RIGHT: f32 = FADER_TRACK_CENTER_X + FADER_THUMB_WIDTH / 2.0;
+const FADER_TICK_START: f32 = FADER_THUMB_RIGHT + 6.0;
+const FADER_TICK_END: f32 = FADER_THUMB_RIGHT + 10.0;
+const FADER_LABEL_X: f32 = FADER_TICK_END + 3.0;
 pub(crate) const FADER_SCALE: [(f32, &str); 5] = [
     (1.0, "10"),
     (0.75, "0"),
@@ -72,11 +77,6 @@ pub(crate) const FADER_SCALE: [(f32, &str); 5] = [
     (0.25, "-30"),
     (0.0, "-∞"),
 ];
-
-fn scale_label_offset(ui: &egui::Ui) -> f32 {
-    // Keep the labels clear of the moving thumb, not just the thin track.
-    FADER_TRACK_CENTER_X + FADER_THUMB_WIDTH / 2.0 + ui.spacing().item_spacing.x
-}
 
 pub(crate) fn fader_min_width(ui: &egui::Ui) -> f32 {
     let colors = palette(ui);
@@ -91,7 +91,7 @@ pub(crate) fn fader_min_width(ui: &egui::Ui) -> f32 {
         })
         .fold(0.0, f32::max);
     // Callers reserve this width before placing the adjacent meter.
-    (scale_label_offset(ui) + label_width + 4.0).ceil()
+    (FADER_LABEL_X + label_width + 4.0).ceil()
 }
 
 fn fader_visual_position(value: f32) -> f32 {
@@ -230,13 +230,13 @@ pub(crate) fn fader_sized(
         colors.yellow,
     );
     let scale_font = egui::TextStyle::Button.resolve(ui.style());
-    let scale_label_x = rect.left() + scale_label_offset(ui);
+    let scale_label_x = rect.left() + FADER_LABEL_X;
     for (level, label) in FADER_SCALE {
         let y = fader_thumb_y(track, level);
         painter.line_segment(
             [
-                Pos2::new(track.right() + 3.0, y),
-                Pos2::new(track.right() + 7.0, y),
+                Pos2::new(rect.left() + FADER_TICK_START, y),
+                Pos2::new(rect.left() + FADER_TICK_END, y),
             ],
             Stroke::new(1.0, colors.secondary),
         );
@@ -288,4 +288,32 @@ fn normalized_to_display_db(value: f32) -> f32 {
     flow8_protocol::normalized_to_fader_db(value.clamp(0.0, 1.0))
         .unwrap_or(-89.5)
         .max(-89.5)
+}
+
+/// Inverse of the display curve for typed dB values. The curve is monotonic,
+/// so a bisection needs no reverse table of its own.
+pub(crate) fn display_db_to_normalized(db: f32) -> f32 {
+    if db <= normalized_to_display_db(0.0) {
+        return 0.0;
+    }
+    let (mut low, mut high) = (0.0f32, 1.0f32);
+    for _ in 0..40 {
+        let middle = (low + high) / 2.0;
+        if normalized_to_display_db(middle) < db {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    (low + high) / 2.0
+}
+
+/// Parses the dB text shown for a route level; "-∞" is the mute detent.
+pub(crate) fn parse_route_level(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches(" dB").replace('−', "-");
+    if text.contains('∞') {
+        return Some(0.0);
+    }
+    let db: f32 = text.trim().parse().ok()?;
+    Some(f64::from(display_db_to_normalized(db)))
 }

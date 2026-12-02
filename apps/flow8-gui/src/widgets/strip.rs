@@ -1,9 +1,12 @@
 use crate::i18n::{Language, display_name};
-use crate::metrics::UiMetrics;
+use crate::metrics::{
+    STRIP_BUTTON_PADDING, STRIP_FRAME_INSET, STRIP_METER_MIN_WIDTH, STRIP_STATUS_HEIGHT, UiMetrics,
+    strip_footer_height, strip_header_height,
+};
 use crate::theme::palette;
 use crate::widgets::{
     badge, fader_level_text, fader_min_width, fader_sized, meter_widget_sized, pan_control,
-    pan_text, state_button,
+    pan_text, state_button_fitted,
 };
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, Layout, Sense, Stroke, Vec2};
@@ -18,6 +21,25 @@ pub(crate) enum StripAction {
     Solo(bool),
 }
 
+/// Narrowest strip that still holds the fader with its scale labels next to
+/// the meter, and MUTE next to SOLO: the wider of the two rows inside the frame.
+pub(crate) fn channel_min_width(ui: &egui::Ui, metrics: UiMetrics, language: Language) -> f32 {
+    let fader_row = fader_min_width(ui) + metrics.spacing + STRIP_METER_MIN_WIDTH;
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let label_width = [language.tr("MUTE", "静音"), language.tr("SOLO", "独奏")]
+        .into_iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    let footer = 2.0 * (label_width + 2.0 * (STRIP_BUTTON_PADDING * metrics.ui_scale).round_ui())
+        + metrics.spacing;
+    fader_row.max(footer).ceil() + STRIP_FRAME_INSET
+}
+
 pub(crate) fn mixer_divider(ui: &mut egui::Ui, width: f32, height: f32) {
     let colors = palette(ui);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
@@ -28,8 +50,36 @@ pub(crate) fn mixer_divider(ui: &mut egui::Ui, width: f32, height: f32) {
     );
 }
 
-fn strip_controls_height(metrics: UiMetrics, show_icons: bool) -> f32 {
-    ((if show_icons { 182.0 } else { 152.0 }) * metrics.ui_scale).round_ui()
+/// A fixed-height block. Unlike a minimum height, it cannot move the fader
+/// endpoints when the contents differ between strips.
+fn strip_block(
+    ui: &mut egui::Ui,
+    salt: &'static str,
+    width: f32,
+    height: f32,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height).round_ui(), Sense::hover());
+    // Use the same aligned bounds for child layout and clipping.
+    let rect = rect.round_ui();
+    let mut block = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(salt)
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Center)),
+    );
+    block.set_clip_rect(ui.clip_rect().intersect(rect));
+    add(&mut block);
+}
+
+/// Centers a row of controls in an exactly sized slot. Each widget keeps its
+/// own width; a justified layout would stretch the first one across the row.
+fn strip_row(ui: &mut egui::Ui, width: f32, height: f32, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, height).round_ui(),
+        Layout::left_to_right(Align::Center).with_main_align(Align::Center),
+        add,
+    );
 }
 
 pub(crate) fn strip_controls(
@@ -39,22 +89,13 @@ pub(crate) fn strip_controls(
     show_icons: bool,
     add: impl FnOnce(&mut egui::Ui),
 ) {
-    // Allocate the same fixed header for inputs and master. Unlike a minimum
-    // height, this cannot move the fader endpoints when header contents differ.
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(width, strip_controls_height(metrics, show_icons)).round_ui(),
-        Sense::hover(),
+    strip_block(
+        ui,
+        "strip-header",
+        width,
+        strip_header_height(metrics, show_icons),
+        add,
     );
-    // Use the same aligned bounds for child layout and clipping.
-    let rect = rect.round_ui();
-    let mut controls = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("strip-controls")
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Center)),
-    );
-    controls.set_clip_rect(ui.clip_rect().intersect(rect));
-    add(&mut controls);
 }
 
 pub(crate) fn channel_strip(
@@ -87,8 +128,11 @@ pub(crate) fn channel_strip(
         .corner_radius(8)
         .inner_margin(8)
         .show(ui, |ui| {
-            // strip_width includes the frame margin and stroke.
-            let content_width = (strip_width - 18.0).max(100.0).round_ui();
+            // strip_width includes the frame margin and stroke. LayoutMetrics
+            // never hands us less than channel_min_width. The row's widened
+            // strip gap must not leak between the fader and the meter.
+            let content_width = (strip_width - STRIP_FRAME_INSET).max(0.0).round_ui();
+            ui.spacing_mut().item_spacing.x = metrics.spacing;
             ui.set_width(content_width);
             ui.vertical_centered(|ui| {
                 strip_controls(ui, content_width, metrics, show_channel_icons, |ui| {
@@ -139,6 +183,8 @@ pub(crate) fn channel_strip(
                     {
                         action = Some(StripAction::Select);
                     }
+                    // The 48 V / STEREO slot keeps its height when empty so every
+                    // PAN below it lines up across channels.
                     let phantom = channel.capabilities.phantom
                         && *channel.phantom_48v.effective().unwrap_or(&false);
                     let status = if phantom {
@@ -146,12 +192,18 @@ pub(crate) fn channel_strip(
                     } else if channel.id.is_stereo() {
                         language.tr("STEREO", "立体声")
                     } else {
-                        " "
+                        ""
                     };
-                    ui.label(
-                        egui::RichText::new(status)
-                            .size(metrics.small_font)
-                            .color(if phantom { colors.red } else { colors.blue }),
+                    ui.add_sized(
+                        [
+                            content_width,
+                            (STRIP_STATUS_HEIGHT * metrics.ui_scale).round_ui(),
+                        ],
+                        egui::Label::new(
+                            egui::RichText::new(status)
+                                .size(metrics.small_font)
+                                .color(if phantom { colors.red } else { colors.blue }),
+                        ),
                     );
                     ui.add_space(4.0);
                     let mut pan = *channel.pan.effective().unwrap_or(&0.0);
@@ -179,10 +231,11 @@ pub(crate) fn channel_strip(
                     |ui| {
                         let fader_width = (content_width * 0.65)
                             .clamp(68.0, 82.0)
-                            .min(content_width - metrics.spacing - 20.0)
+                            .min(content_width - metrics.spacing - STRIP_METER_MIN_WIDTH)
                             .max(fader_min_width(ui))
                             .round_ui();
-                        let meter_width = (content_width - fader_width - metrics.spacing).max(20.0);
+                        let meter_width = (content_width - fader_width - metrics.spacing)
+                            .max(STRIP_METER_MIN_WIDTH);
                         let changed = fader_sized(
                             ui,
                             &mut route,
@@ -202,43 +255,81 @@ pub(crate) fn channel_strip(
                         }
                     },
                 );
-                ui.label(
-                    egui::RichText::new(format!("{} dB", fader_level_text(route)))
-                        .strong()
-                        .color(colors.text),
-                );
-                ui.add_space(3.0);
-                ui.horizontal(|ui| {
-                    if show_mute_buttons {
-                        let muted = *channel.muted.effective().unwrap_or(&false);
-                        if state_button(ui, muted, language.tr("MUTE", "静音"), colors.red)
+                strip_block(
+                    ui,
+                    "strip-footer",
+                    content_width,
+                    strip_footer_height(metrics),
+                    |ui| {
+                        ui.add_sized(
+                            [content_width, (metrics.body_font * 1.5).round_ui()],
+                            egui::Label::new(
+                                egui::RichText::new(format!("{} dB", fader_level_text(route)))
+                                    .strong()
+                                    .color(colors.text),
+                            ),
+                        );
+                        ui.add_space(3.0);
+                        // Even halves keep both buttons inside the strip at its
+                        // minimum width; channel_min_width guarantees the labels fit.
+                        strip_row(ui, content_width, metrics.control_height, |ui| {
+                            ui.spacing_mut().item_spacing.x = metrics.spacing;
+                            ui.spacing_mut().button_padding.x =
+                                (STRIP_BUTTON_PADDING * metrics.ui_scale).round_ui();
+                            let halves = if show_mute_buttons { 2.0 } else { 1.0 };
+                            let button_width = ((content_width - metrics.spacing * (halves - 1.0))
+                                / halves)
+                                .floor();
+                            let size = Vec2::new(button_width, metrics.control_height);
+                            if show_mute_buttons {
+                                let muted = *channel.muted.effective().unwrap_or(&false);
+                                if state_button_fitted(
+                                    ui,
+                                    muted,
+                                    language.tr("MUTE", "静音"),
+                                    colors.red,
+                                    size,
+                                )
+                                .clicked()
+                                {
+                                    action = Some(StripAction::Mute(!muted));
+                                }
+                            }
+                            let soloed = *channel.soloed.effective().unwrap_or(&false);
+                            if state_button_fitted(
+                                ui,
+                                soloed,
+                                language.tr("SOLO", "独奏"),
+                                colors.yellow,
+                                size,
+                            )
                             .clicked()
-                        {
-                            action = Some(StripAction::Mute(!muted));
-                        }
-                    }
-                    let soloed = *channel.soloed.effective().unwrap_or(&false);
-                    if state_button(ui, soloed, language.tr("SOLO", "独奏"), colors.yellow)
-                        .clicked()
-                    {
-                        action = Some(StripAction::Solo(!soloed));
-                    }
-                });
-                ui.add_space(3.0);
-                ui.horizontal(|ui| {
-                    badge(ui, "EQ", eq_modified);
-                    badge(
-                        ui,
-                        "COMP",
-                        channel
-                            .compressor
-                            .amount
-                            .effective()
-                            .copied()
-                            .unwrap_or(0.0)
-                            > 0.01,
-                    );
-                });
+                            {
+                                action = Some(StripAction::Solo(!soloed));
+                            }
+                        });
+                        ui.add_space(3.0);
+                        strip_row(
+                            ui,
+                            content_width,
+                            (metrics.button_font * 1.5).round_ui(),
+                            |ui| {
+                                badge(ui, "EQ", eq_modified);
+                                badge(
+                                    ui,
+                                    "COMP",
+                                    channel
+                                        .compressor
+                                        .amount
+                                        .effective()
+                                        .copied()
+                                        .unwrap_or(0.0)
+                                        > 0.01,
+                                );
+                            },
+                        );
+                    },
+                );
             });
         });
     action

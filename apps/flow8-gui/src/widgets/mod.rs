@@ -9,14 +9,20 @@ mod strip;
 
 pub(crate) use accessibility::{accessible_slider_input, accessible_slider_node};
 pub(crate) use buttons::{
-    badge, mute_button, setting_button_sized, small_tab, state_button, state_button_sized,
+    badge, mute_button, setting_button_sized, small_tab, state_button, state_button_fitted,
+    state_button_sized,
 };
 pub(crate) use eq_graph::{eq_gain_graph, output_eq_graph};
-pub(crate) use fader::{fader_level_text, fader_min_width, fader_sized};
+pub(crate) use fader::{fader_level_text, fader_min_width, fader_sized, parse_route_level};
 pub(crate) use meters::meter_widget_sized;
 pub(crate) use pan::{pan_control, pan_text};
-pub(crate) use parameters::{committed_text, eq_gain_row, parameter_row, parameter_value_row};
-pub(crate) use strip::{StripAction, channel_strip, mixer_divider, strip_controls};
+pub(crate) use parameters::{
+    committed_text, eq_gain_row, parameter_response, parameter_row, parameter_slider_cell,
+    parameter_value_cell, parameter_value_row, value_cell,
+};
+pub(crate) use strip::{
+    StripAction, channel_min_width, channel_strip, mixer_divider, strip_controls,
+};
 
 #[cfg(test)]
 pub(crate) use fader::{FADER_SCALE, FaderGesture, fader_thumb_y, fader_value_at_y};

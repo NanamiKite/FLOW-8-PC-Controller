@@ -28,51 +28,53 @@ pub(crate) fn small_tab(
     )
 }
 
+/// Text, fill and stroke of a state button for the current theme.
+fn state_button_style(
+    ui: &egui::Ui,
+    selected: bool,
+    accent: Color32,
+) -> (Color32, Color32, Stroke) {
+    let colors = palette(ui);
+    let dark = ui.visuals().dark_mode;
+    let text = match (selected, dark) {
+        (true, true) => Color32::WHITE,
+        (true, false) => accent,
+        (false, _) => colors.text,
+    };
+    let fill = match (selected, dark) {
+        (true, true) => accent.gamma_multiply(0.72),
+        // A selection must remain distinct from the neutral button fill,
+        // including inside a disabled settings row.
+        (true, false) => accent.gamma_multiply(0.32),
+        (false, _) => colors.control_surface,
+    };
+    let stroke = Stroke::new(
+        1.0,
+        match (selected, dark) {
+            (true, true) => accent,
+            (true, false) => accent.gamma_multiply(0.65),
+            (false, _) => colors.control_border,
+        },
+    );
+    (text, fill, stroke)
+}
+
 pub(crate) fn state_button(
     ui: &mut egui::Ui,
     selected: bool,
     label: &str,
     accent: Color32,
 ) -> Response {
-    let colors = palette(ui);
+    let (text, fill, stroke) = state_button_style(ui, selected, accent);
     selection_button(
         ui,
         selected,
         label,
         accent,
         SelectionButtonStyle {
-            text: if selected {
-                if ui.visuals().dark_mode {
-                    Color32::WHITE
-                } else {
-                    accent
-                }
-            } else {
-                colors.text
-            },
-            fill: if selected {
-                if ui.visuals().dark_mode {
-                    accent.gamma_multiply(0.72)
-                } else {
-                    // A selection must remain distinct from the neutral button
-                    // fill, including inside a disabled settings row.
-                    accent.gamma_multiply(0.32)
-                }
-            } else {
-                colors.control_surface
-            },
-            stroke: Stroke::new(
-                1.0,
-                if selected {
-                    if ui.visuals().dark_mode {
-                        accent
-                    } else {
-                        accent.gamma_multiply(0.65)
-                    }
-                } else {
-                    colors.control_border
-                },
-            ),
+            text,
+            fill,
+            stroke,
             radius: 5,
             min_width: STATE_BUTTON_MIN_WIDTH,
         },
@@ -95,6 +97,38 @@ pub(crate) fn state_button_sized(
         size,
         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
         |ui| state_button(ui, selected, label, accent),
+    )
+    .inner
+}
+
+/// Same look as [`state_button`] but exactly `size` wide: the caller has
+/// already made sure the label fits, so no minimum width applies.
+pub(crate) fn state_button_fitted(
+    ui: &mut egui::Ui,
+    selected: bool,
+    label: &str,
+    accent: Color32,
+    size: Vec2,
+) -> Response {
+    let (text, fill, stroke) = state_button_style(ui, selected, accent);
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        |ui| {
+            selection_button(
+                ui,
+                selected,
+                label,
+                accent,
+                SelectionButtonStyle {
+                    text,
+                    fill,
+                    stroke,
+                    radius: 5,
+                    min_width: 0.0,
+                },
+            )
+        },
     )
     .inner
 }
