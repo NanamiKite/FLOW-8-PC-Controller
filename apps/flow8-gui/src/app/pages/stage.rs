@@ -1,10 +1,9 @@
 use crate::app::Flow8App;
 use crate::i18n::{destination_name, display_name};
-use crate::metrics::{DESTINATION_BUTTON_MIN_WIDTH, STATE_BUTTON_MIN_WIDTH};
+use crate::metrics::{STATE_BUTTON_MIN_WIDTH, TAB_BUTTON_MIN_WIDTH};
 use crate::theme::palette;
 use crate::widgets::{
-    accessible_slider_input, accessible_slider_node, destination_button, fader_level_text,
-    state_button_sized,
+    accessible_slider_input, accessible_slider_node, fader_level_text, state_button_sized,
 };
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Stroke, StrokeKind, Vec2};
 use flow8_core::{ChannelStateTarget, SemanticCommand};
@@ -12,10 +11,17 @@ use flow8_model::{InputId, MixDestination};
 
 impl Flow8App {
     pub(in crate::app) fn stage_page(&mut self, ui: &mut egui::Ui) {
-        let colors = palette(ui);
         ui.add_space(14.0);
+        // Layout mode and the mix bus are view state; keep them usable while
+        // disconnected like the MIXER header. Only the canvas is disabled.
         self.stage_toolbar(ui);
         ui.add_space(8.0);
+        let ready = self.device_controls_ready();
+        ui.add_enabled_ui(ready, |ui| self.stage_canvas(ui));
+    }
+
+    fn stage_canvas(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         let (canvas, _) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), ui.available_height().max(460.0)),
             Sense::hover(),
@@ -270,7 +276,6 @@ impl Flow8App {
         let colors = palette(ui);
         let control_label = self.language.tr("Control", "控制");
         let layout_label = self.language.tr("Layout", "布局");
-        let bus_label = self.language.tr("Mix bus", "混音总线");
         let measure = |text: &str| {
             ui.painter()
                 .layout_no_wrap(
@@ -286,11 +291,12 @@ impl Flow8App {
             .max(STATE_BUTTON_MIN_WIDTH)
             .ceil();
         let bus_width = (measure("MON1").max(measure("MAIN")) + button_padding)
-            .max(DESTINATION_BUTTON_MIN_WIDTH)
+            .max(TAB_BUTTON_MIN_WIDTH)
             .ceil();
         let gap = self.metrics.spacing;
         let height = self.metrics.control_height;
-        let bus_group_width = measure(bus_label) + 5.0 * (bus_width + gap);
+        let bus_group_width = MixDestination::ALL.len() as f32 * bus_width
+            + (MixDestination::ALL.len() - 1) as f32 * gap;
         // Keep each control group together when the toolbar wraps. The margin
         // aligns the header with the initial stage cards, not the window edge.
         egui::Frame::NONE
@@ -330,37 +336,7 @@ impl Flow8App {
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            ui.label(egui::RichText::new(bus_label).color(colors.secondary));
-                            for destination in MixDestination::ALL {
-                                let response = ui
-                                    .allocate_ui_with_layout(
-                                        Vec2::new(bus_width, height),
-                                        Layout::centered_and_justified(
-                                            egui::Direction::LeftToRight,
-                                        ),
-                                        |ui| {
-                                            destination_button(
-                                                ui,
-                                                self.store.state.selected_destination
-                                                    == destination,
-                                                destination_name(destination),
-                                            )
-                                        },
-                                    )
-                                    .inner;
-                                if response.clicked() {
-                                    if self.store.state.selected_destination != destination {
-                                        self.store.state.selected_destination = destination;
-                                        if self.device_controls_ready() {
-                                            self.dispatch(SemanticCommand::RequestChannelState {
-                                                target: ChannelStateTarget::Destination(
-                                                    destination,
-                                                ),
-                                            });
-                                        }
-                                    }
-                                }
-                            }
+                            self.bus_buttons(ui);
                         },
                     );
                     let tempo = self

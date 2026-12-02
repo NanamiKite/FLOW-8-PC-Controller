@@ -23,6 +23,7 @@ impl Flow8App {
         );
         let _ = centered_snapshot_content(ui, layout.group_width(), |ui| {
             ui.horizontal(|ui| {
+                self.setup_back_button(ui);
                 ui.heading(
                     egui::RichText::new(self.language.tr("Device Snapshots", "设备快照"))
                         .color(colors.text),

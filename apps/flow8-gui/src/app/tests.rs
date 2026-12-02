@@ -3,7 +3,7 @@ use crate::app::pages::snapshots::{
     DeviceSlotStatus, centered_snapshot_content, device_slot_status, snapshot_action_button,
     snapshot_card, snapshot_name_row, snapshot_status_badge,
 };
-use crate::app::{Flow8App, Page};
+use crate::app::{Flow8App, Page, RoutingTab};
 use crate::fonts::configure_fonts;
 use crate::i18n::Language;
 use crate::metrics::{LayoutMetrics, SnapshotGridLayout, UiMetrics};
@@ -536,7 +536,7 @@ fn idle_mixer_never_echoes_received_pan_to_tx_queue() {
 }
 
 #[test]
-fn all_eleven_pages_render_in_english_and_simplified_chinese() {
+fn all_pages_render_in_english_and_simplified_chinese() {
     let context = egui::Context::default();
     let mut app = Flow8App::from_context(&context);
 
@@ -554,47 +554,44 @@ fn all_eleven_pages_render_in_english_and_simplified_chinese() {
             for page in [
                 Page::Mixer,
                 Page::Stage,
-                Page::Fx1,
-                Page::Fx2,
-                Page::Monitor1,
-                Page::Monitor2,
-                Page::Main,
-                Page::MainOut,
                 Page::Routing,
                 Page::Snapshots,
                 Page::Settings,
             ] {
                 app.page = page;
-                let raw = egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-                    ..Default::default()
+                let routing_tabs: &[RoutingTab] = if page == Page::Routing {
+                    &[RoutingTab::Routing, RoutingTab::Matrix]
+                } else {
+                    &[RoutingTab::Routing]
                 };
-                let mut output = context.run_ui(raw, |ui| {
-                    app.connection_bar(ui);
-                    app.layer_bar(ui);
-                    match page {
-                        Page::Mixer
-                        | Page::Fx1
-                        | Page::Fx2
-                        | Page::Monitor1
-                        | Page::Monitor2
-                        | Page::Main => app.mixer(ui),
-                        Page::Stage => app.stage_page(ui),
-                        Page::MainOut => app.main_out_page(ui),
-                        Page::Routing => app.routing_page(ui),
-                        Page::Snapshots => app.snapshots_page(ui),
-                        Page::Settings => app.settings_page(ui),
-                    }
-                });
-                assert!(
-                    !output.shapes.is_empty(),
-                    "page {page:?} rendered no shapes for {language:?} at {size:?}"
-                );
-                output.textures_delta.clear();
-                assert!(
-                    app.store.queue.is_empty(),
-                    "idle page {page:?} generated a device command for {language:?} at {size:?}"
-                );
+                for routing_tab in routing_tabs {
+                    app.routing_tab = *routing_tab;
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    let mut output = context.run_ui(raw, |ui| {
+                        app.connection_bar(ui);
+                        app.layer_bar(ui);
+                        app.status_bar(ui);
+                        match page {
+                            Page::Mixer => app.mixer(ui),
+                            Page::Stage => app.stage_page(ui),
+                            Page::Routing => app.routing_page(ui),
+                            Page::Snapshots => app.snapshots_page(ui),
+                            Page::Settings => app.settings_page(ui),
+                        }
+                    });
+                    assert!(
+                        !output.shapes.is_empty(),
+                        "page {page:?} ({routing_tab:?}) rendered no shapes for {language:?} at {size:?}"
+                    );
+                    output.textures_delta.clear();
+                    assert!(
+                        app.store.queue.is_empty(),
+                        "idle page {page:?} generated a device command for {language:?} at {size:?}"
+                    );
+                }
             }
         }
     }

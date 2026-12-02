@@ -30,8 +30,6 @@ pub(super) struct Palette {
     pub(super) control_thumb: Color32,
     pub(super) control_thumb_border: Color32,
     pub(super) mixer_divider: Color32,
-    pub(super) destination_active_text: Color32,
-    pub(super) destination_active_fill: Color32,
     pub(super) active_badge_text: Color32,
     pub(super) active_badge_surface: Color32,
     pub(super) stage_surface: Color32,
@@ -39,6 +37,7 @@ pub(super) struct Palette {
     pub(super) stage_ring: Color32,
     pub(super) meter_surface: Color32,
     pub(super) master_surface: Color32,
+    pub(super) menu_shadow: Color32,
 }
 
 const DARK: Palette = Palette {
@@ -65,8 +64,6 @@ const DARK: Palette = Palette {
     control_thumb: Color32::from_rgb(215, 220, 227),
     control_thumb_border: Color32::from_rgb(90, 96, 105),
     mixer_divider: Color32::from_rgb(78, 88, 103),
-    destination_active_text: Color32::from_rgb(24, 25, 27),
-    destination_active_fill: Color32::from_rgb(225, 185, 65),
     active_badge_text: Color32::from_rgb(200, 240, 213),
     active_badge_surface: Color32::from_rgb(27, 48, 35),
     stage_surface: Color32::from_rgb(14, 16, 19),
@@ -74,6 +71,7 @@ const DARK: Palette = Palette {
     stage_ring: Color32::from_rgb(50, 55, 63),
     meter_surface: Color32::from_rgb(12, 14, 17),
     master_surface: Color32::from_rgb(29, 35, 45),
+    menu_shadow: Color32::from_black_alpha(160),
 };
 
 const LIGHT: Palette = Palette {
@@ -100,8 +98,6 @@ const LIGHT: Palette = Palette {
     control_thumb: Color32::from_rgb(252, 252, 249),
     control_thumb_border: Color32::from_rgb(155, 170, 173),
     mixer_divider: Color32::from_rgb(196, 206, 204),
-    destination_active_text: Color32::from_rgb(111, 86, 41),
-    destination_active_fill: Color32::from_rgb(238, 227, 196),
     active_badge_text: Color32::from_rgb(62, 110, 82),
     active_badge_surface: Color32::from_rgb(221, 234, 224),
     stage_surface: Color32::from_rgb(225, 230, 225),
@@ -109,6 +105,7 @@ const LIGHT: Palette = Palette {
     stage_ring: Color32::from_rgb(193, 205, 199),
     meter_surface: Color32::from_rgb(215, 223, 218),
     master_surface: Color32::from_rgb(232, 238, 240),
+    menu_shadow: Color32::from_black_alpha(48),
 };
 
 pub(super) fn palette(ui: &egui::Ui) -> Palette {
