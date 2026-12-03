@@ -2,11 +2,13 @@ use self::confirmation::PendingConfirmation;
 use crate::fonts::configure_fonts;
 use crate::i18n::{Language, native_stage_text, session_phase_text};
 use crate::metrics::UiMetrics;
+use crate::single_instance::ActivationSignal;
 use crate::theme::{configure_style, palette};
 use eframe::egui::{self, Vec2};
 use flow8_ble::{DeviceCommand, DeviceEvent, DeviceRuntime, NativeConnectionStage, SessionPhase};
 use flow8_core::{Flow8Store, SemanticCommand, SessionState};
 use flow8_model::{EvidenceStatus, InputChannelState, MixBusId, MixDestination, specs};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod confirmation;
@@ -192,14 +194,24 @@ pub(crate) struct Flow8App {
     metrics: UiMetrics,
     inspector_open: bool,
     inspector_input: bool,
+    /// Set by the single-instance listener when a later launch asks for the
+    /// window.
+    activation: Arc<ActivationSignal>,
 }
 
 impl Flow8App {
-    pub(crate) fn new(context: &eframe::CreationContext<'_>, logging_error: Option<&str>) -> Self {
+    pub(crate) fn new(
+        context: &eframe::CreationContext<'_>,
+        logging_error: Option<&str>,
+        activation: Arc<ActivationSignal>,
+    ) -> Self {
         let mut app = Self::from_context(&context.egui_ctx);
         if let Some(error) = logging_error {
             app.message = format!("Logging unavailable: {error}");
         }
+        app.activation = Arc::clone(&activation);
+        let waker = context.egui_ctx.clone();
+        activation.set_waker(move || waker.request_repaint());
         app
     }
 
@@ -245,6 +257,7 @@ impl Flow8App {
             metrics,
             inspector_open: true,
             inspector_input: true,
+            activation: Arc::default(),
         }
     }
 
@@ -581,6 +594,13 @@ impl Flow8App {
 
 impl eframe::App for Flow8App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.activation.take() {
+            // A later launch asked for the window: restore it and bring it
+            // forward. The listener already woke the loop with a repaint.
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         let colors = palette(ui);
         let metrics = UiMetrics::calculate(
             ui.available_size(),

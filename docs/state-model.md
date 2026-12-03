@@ -6,7 +6,7 @@ The active Rust state types are in `flow8-model` and `flow8-core`. This document
 
 `flow8-core::Flow8Store` owns one `Flow8State` for the GUI and BLE runtime. The GUI sends `SemanticCommand` values; it does not construct packets or keep a second copy of confirmed mixer state. The physical mixer remains authoritative.
 
-`flow8-model::StateValue<T>` carries a confirmed value, an optional pending local request, an optional error, and an `EvidenceStatus`. A device observation replaces the confirmed value and clears pending/error, including when it disagrees with the requested value. The evidence labels are `VerifiedFromDevice`, `VerifiedFromApk`, `Inferred`, `Unknown`, `Blocked`, and `Synthetic`.
+`flow8_model::StateValue<T>` carries a confirmed value, an optional pending local request, an optional error, and an `EvidenceStatus` tag that records where the value came from. A device observation replaces the confirmed value and clears pending/error, including when it disagrees with the requested value. The tag values are `VerifiedFromDevice`, `VerifiedFromApk`, `Inferred`, `Unknown`, `Blocked`, and `Synthetic`.
 
 The production Store starts with `Flow8State::unconfirmed()`: the mixer layout is available, but device values are unknown and controls requiring Ready remain disabled. `Flow8Store::simulator()` exists for deterministic offline tests only; it is not a connection mode in the GUI.
 
@@ -23,7 +23,7 @@ Each input has five route levels, one for each destination (MAIN, MON1, MON2, FX
 
 Input capabilities limit controls such as analog gain and 48 V phantom power to applicable channels. Buses hold their own master, EQ, limiter, delay, and meter state. FX engines have independent preset, parameter, return, mute, and meter state. The GUI's output selection is separate from the device's selected physical output.
 
-The model stores output delay as ticks; the GUI displays milliseconds using `ticks / 48.0`. The accepted hardware range remains unverified.
+The model stores output delay as ticks; the GUI displays milliseconds using `ticks / 48.0`. The range the hardware accepts has not been checked on a device.
 
 ## Commands and device updates
 
@@ -37,4 +37,4 @@ Meter observations live in the existing input, bus, and FX meter fields. GUI smo
 
 The production model has 15 device snapshot slots and no persistent PC snapshot library. Slot names come from device responses when available. The GUI-local `AppPreferences` covers display and interaction choices such as mute-button visibility, channel icons, channel visibility, EQ editing mode, and UI scale; it is not a device protocol state.
 
-Assisted Setup and remote EZ GAIN are not implemented in the current Rust application. The FLOW 8 hardware has an EZ GAIN function, but this project has no identified remote start/stop command. Do not infer one from ordinary Gain, level, meter, or phantom-power messages.
+Assisted Setup and remote EZ GAIN are not implemented in the current Rust application. The FLOW 8 hardware has an EZ GAIN function, but this project has no identified remote start/stop command; ordinary Gain, level, meter, or phantom-power messages are not one.

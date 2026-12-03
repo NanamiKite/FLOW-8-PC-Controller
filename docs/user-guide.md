@@ -2,47 +2,65 @@
 
 [简体中文](user-guide.zh-CN.md)
 
-FLOW 8 PC Controller controls a physical FLOW 8 over its native Bluetooth LE protocol. It does not use USB MIDI for mixer control. The mixer surface is visible without a connection, but the values are placeholders and device controls remain disabled until synchronization finishes.
+FLOW 8 PC Controller controls a physical FLOW 8 over its native Bluetooth LE protocol. The mixer surface is visible without a connection; until synchronization finishes, values are placeholders and device controls stay disabled.
 
 ## Install and connect
 
-On Windows, install FLOW 8 PC Controller and the separate [DirectHCI runtime](https://github.com/NanamiKite/DirectHCI). In DirectHCI Control Panel, start the service and prepare/select a supported Bluetooth controller. The FLOW installer does not install drivers or prepare the controller. For the current controller-acquisition path, run the FLOW GUI as administrator. See [Windows installation](installation.md) for details. On Linux, use the system Bluetooth service; this path has not yet been recorded as hardware-accepted.
+On Windows, install FLOW 8 PC Controller and the separate [DirectHCI runtime](https://github.com/NanamiKite/DirectHCI). In DirectHCI Control Panel, start the service and select a supported Bluetooth controller; the FLOW installer does neither. The current controller-acquisition path needs the GUI started as administrator. Details are in [Windows installation](installation.md). On Linux the app uses the system Bluetooth service; this path has not been tried on a real mixer yet.
 
 1. Turn on the mixer and make it available for remote Bluetooth control. For a new client identity, enable **PAIR REMOTE / PAIR APP** on the mixer.
-2. Open the application. Optionally click **Scan** while disconnected to look for `FLOW 8 LE`; then click **Connect**.
-3. Wait for **Ready**. The app must receive and apply a complete mixer state before controls become active. Scanning/connecting/handshaking/syncing are not Ready.
+2. Open the application. **Scan** lists nearby devices while disconnected; **Connect** scans for `FLOW 8 LE` and connects in one step.
+3. Wait for **Connected**. The app must receive and apply a complete mixer state before controls become active; **Connecting**, **Link ready**, and **Syncing** are earlier stages.
 
-The app creates a stable client identity on first use and reuses it later. Do not regenerate or share it casually. A new identity can require another mixer pairing action.
+Starting the app again while it runs brings the existing window to the front. Pass `--allow-multiple` (or set `FLOW8_ALLOW_MULTIPLE=1`) to run a second instance.
+
+The app creates a stable client identity on first use and reuses it. A new identity can require pairing on the mixer again, so keep that file.
 
 ## Working with the mixer
 
-The top navigation switches between **MIXER**, **STAGE**, **FX1**, **FX2**, **MON1**, **MON2**, **MAIN**, and **MAIN OUT**. The **Setup** menu opens **Preferences**, **Snapshots**, and **Routing & Outputs**. Clicking a channel strip selects it for editing; use the destination tabs to choose which bus's levels you are viewing.
+The top bar shows the Bluetooth status with the **Connect**, **Scan**, and **Disconnect** buttons; **Setup** opens **Preferences** and **Snapshots**. The views are **MIXER**, **STAGE**, and **ROUTING**.
 
-- **MIXER / input detail:** inspect and change input level, mute/solo, gain, HPF, EQ, compressor and applicable input controls. Only controls relevant to the selected input are available. Enabling 48 V phantom power asks for confirmation; check the connected equipment first.
-- **MAIN / MON1 / MON2:** show each mix bus and its output controls. Bus selection does not silently change a physical output route.
-- **FX1 / FX2:** select an effect preset and adjust the exposed effect parameters. Preset names and some parameter meanings still need device calibration; use the device-reported state as the confirmation.
-- **Routing & Outputs:** USB/Bluetooth routing, monitor and headphone sources/tap points, MON stereo linking, FX returns, output level modes, and output delay. These audio settings are grouped here rather than duplicated in Preferences.
-- **STAGE:** a visual view of channel and meter state. **MAIN OUT** is a signal-topology view, not a second set of bus controls.
-- **Preferences:** language, UI scale, display choices, visible inputs, device name, footswitch mode, device-linked output selection, and connection information. Device controls remain unavailable until the connection is ready; settings without a known value are not shown as off or as a default selection.
+- **MIXER:** one strip per input, the **MASTER** section for the selected bus, and a **Details** panel for the selected channel or bus. The bus tabs **MAIN**, **MON1**, **MON2**, **FX1**, and **FX2** choose the bus that the strips and the Stage cards show.
+  - *Input* tab: name, Mute, Solo, Phase, Low Cut, Gain, 48 V (channels 1/2, after a confirmation), Compressor, 4-band PEQ, Pan/Balance, and the send level to the selected bus.
+  - *Output / FX* tab: for the MAIN and MON buses Mute, Limiter, 9-band GEQ, Delay, and Balance where the bus has one; for an FX unit Mute, Preset, Pan, three parameters, and the return routing to MAIN/MON1/MON2.
+- **STAGE:** a card per input. In **Control** mode, drag a card up or down to set its send to the selected bus; in **Layout** mode, drag cards to arrange them (arrow keys move the focused card, Shift for 1 px). The toolbar shows the mixer's tempo.
+- **ROUTING:** the **Routing** tab holds USB/Bluetooth, monitor/headphone, FX return, and physical output routing together with the output delays; **Routing Overview** is the read-only send matrix and output summary.
 
-Requests may take time over Bluetooth. A pending value is not proof that the mixer accepted it. During a fader gesture and briefly after release, known intermediate echoes of that gesture may be absorbed while displaying its latest target. A different device value or a failed command ends this hold; the confirmed device state remains authoritative.
+Writes travel over Bluetooth and the mixer confirms them. While a fader is dragged and shortly after release, the app keeps showing the gesture's latest value instead of older echoes of that same gesture; a different device value or a failed write ends this immediately. The mixer's confirmed state is what counts.
 
 ## Device snapshots
 
-Open **Setup → Snapshots** and use **Refresh slots** if names have not yet appeared. The page shows device slots only; it does not maintain a PC-local snapshot library. Each slot may be shown as empty, occupied, or unknown until device information arrives.
+**Setup → Snapshots** lists the 15 device slots; **Refresh slots** reloads their names. A slot reads Free, Occupied, or Unknown until the mixer reports it. **Save** writes the current mixer state into the selected slot and overwrites what was there; **Load** applies a stored snapshot to the live mixer; **Delete** and **Rename** change the mixer's snapshot list. Every action asks for confirmation first. The app has no PC-local snapshot library.
 
-**Save** stores the current mixer state in the selected device slot and may overwrite its previous contents. **Load** applies a stored snapshot to the live mixer. **Delete** removes a device snapshot, and **Rename** changes its device-stored name. Review the confirmation dialog before any of these actions; cancel if the slot or scope is not what you intended. Snapshot behavior is implemented, but the [validation table](validation.md) does not claim a full hardware acceptance for every snapshot operation.
+## Preferences
+
+- **Application:** language, dark or light appearance, UI scale 75–150 %.
+- **Mixer display:** mute buttons, channel icons, the output delay indicator, and which inputs are visible.
+- **Device / control:** device name, footswitch mode (FX or Snapshot), and device-linked output selection. Control gesture and EQ editing mode are shown as stored values and cannot be changed yet.
+- **Connection:** backend, status, progress, and the last error, plus the devices found by **Scan**.
+
+A value the mixer has not reported yet shows as "—", never as off or as a default selection.
 
 ## Disconnect and common problems
 
-Click **Disconnect** before scanning again or closing a session. A new connection must sync state again; stale readings from the old session are not reused as device truth.
+Click **Disconnect** before scanning again or ending a session. A new connection syncs the state again; the previous session's values are not reused.
 
 | Symptom | What to check |
 |---|---|
-| `FLOW 8 LE` is not found | Mixer power/remote availability, PC Bluetooth, and (on Windows) the DirectHCI controller selected in its Control Panel. |
-| Windows backend initialization fails | Check DirectHCI service/controller status and follow its [troubleshooting documentation](https://github.com/NanamiKite/DirectHCI). FLOW 8 PC Controller cannot repair driver preparation. |
-| Connection never reaches Ready | Leave the mixer in its pairing mode if this is a new client identity; review the app's connection error and log. A partial state sync does not enable controls. |
-| Controls are disabled | Confirm the connection says Ready. The disconnected interface is intentionally read-only. |
-| A control moves back | The mixer reported a different confirmed value or has not confirmed the pending write yet. Check the connection and device state before repeating the action. |
+| `FLOW 8 LE` is not found | Mixer power and remote availability, PC Bluetooth, and on Windows the DirectHCI controller selected in its Control Panel. |
+| Windows backend initialization fails | DirectHCI service and controller status; see its [troubleshooting documentation](https://github.com/NanamiKite/DirectHCI). |
+| Connection never reaches Connected | Leave the mixer in pairing mode for a new client identity; read the connection error in Preferences and in the log. A partial state sync does not enable controls. |
+| Controls are disabled | The status must read Connected. |
+| A control jumps back | The mixer reported a different confirmed value, or the write is still unconfirmed. Check the connection before repeating the change. |
+| A second window does not open | Expected: the running window is brought to the front instead. Start with `--allow-multiple` to run two instances. |
 
-Normal Windows logs are under `%LOCALAPPDATA%\FLOW 8 PC Controller\logs`. Linux logs are under `$XDG_STATE_HOME/flow8-pc-controller`, or `~/.local/state/flow8-pc-controller` if `XDG_STATE_HOME` is unset. Detailed diagnostic logs are automatically cleaned up at startup and every hour: up to 7 days, 6 files and 96 MiB total are retained, excluding the current log. Copy a log elsewhere if you need to keep it. This does not delete hardware captures or the client identity file. Logs can contain mixer state and device identifiers; review them before sharing. For current hardware support claims, see [validation status](validation.md).
+## Logs
+
+Windows logs are under `%LOCALAPPDATA%\FLOW 8 PC Controller\logs`. Linux logs are under `$XDG_STATE_HOME/flow8-pc-controller`, or `~/.local/state/flow8-pc-controller` when `XDG_STATE_HOME` is unset. Diagnostic logs are trimmed at startup and every hour: up to 7 days, 6 files, and 96 MiB are kept, excluding the current log. Copy a log elsewhere to keep it. Cleanup leaves hardware captures and the client identity file alone. Logs can contain mixer state and device identifiers; review them before sharing.
+
+## Known limits
+
+- Linux has not been tried on a real mixer yet.
+- FX preset names and some parameter meanings still need device calibration.
+- Not every snapshot operation has been tried on a real mixer; [device observations](validation.md) list what has.
+- Control gesture and EQ editing mode are stored preferences without an editor.

@@ -45,3 +45,8 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/flow8-target
         run: cargo build --workspace --locked
+      - name: Test single instance
+        working-directory: flow8
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/flow8-target
+        run: cargo test -p flow8-gui --locked single_instance

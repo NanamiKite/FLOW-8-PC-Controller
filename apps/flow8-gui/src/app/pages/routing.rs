@@ -51,7 +51,7 @@ impl Flow8App {
             (RoutingTab::Routing, self.language.tr("Routing", "路由设置")),
             (
                 RoutingTab::Matrix,
-                self.language.tr("Audio Matrix", "音频矩阵"),
+                self.language.tr("Routing Overview", "路由总览"),
             ),
         ];
         let font = egui::TextStyle::Button.resolve(ui.style());

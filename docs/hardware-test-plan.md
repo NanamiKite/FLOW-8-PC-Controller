@@ -1,26 +1,26 @@
-# FLOW 8 hardware test plan
+# Hardware test checklist
 
-This is a manual acceptance checklist for the production application. It does not require an independent BLE probe, experimental Windows backend, or direct controller operations from the FLOW project. Record the app version, FLOW 8 firmware if known, OS, Bluetooth controller, DirectHCI version on Windows, time, and the outcome of each step. Keep raw logs private until reviewed for device state or client identifiers.
+A manual checklist for the production application on a physical FLOW 8. Record the app version, FLOW 8 firmware if known, OS, Bluetooth controller, DirectHCI version on Windows, the time, and the outcome of each step. Keep raw logs private until they are reviewed for device state or client identifiers.
 
 ## Preconditions
 
 - A physical FLOW 8 is powered and available for remote Bluetooth control.
-- Windows: DirectHCI is installed, its service is running, and a supported controller is prepared/selected in DirectHCI Control Panel. FLOW 8 PC Controller does not switch drivers.
-- A new client identity has been authorized with **PAIR REMOTE / PAIR APP** on the mixer. Preserve the existing identity file between reconnect attempts.
-- No other app is simultaneously controlling the same FLOW 8.
+- Windows: DirectHCI is installed, its service is running, and a supported controller is selected in DirectHCI Control Panel. FLOW 8 PC Controller does not switch drivers.
+- A client identity has been authorized with **PAIR REMOTE / PAIR APP** on the mixer. Keep the identity file between reconnect attempts.
+- No other application is controlling the same FLOW 8 at the same time.
 
-## Production acceptance
+## Checklist
 
-1. Start the real GUI and, while disconnected, confirm the mixer page remains visible but device controls are disabled.
-2. Click **Scan**, then **Connect**. Record whether `FLOW 8 LE` is found and which backend/error is shown.
-3. Without touching any mixer control, wait for the production chain: target characteristic selected → passive listener active → session handshake → complete initial mixer state → Store apply → Ready. Fragment count is determined by the received message, not prescribed by the test.
-4. At Ready, compare a few displayed values to the physical mixer before making a change. This checks initial synchronization, not just protocol parsing.
-5. Make one safe, reversible GUI change such as Mute on an appropriate channel. Record GUI intent, TX completion, physical result, RX confirmation, and final displayed value; restore the original setting.
-6. Change a hardware control and record whether the GUI updates without a PC-originated command. This is the separate hardware-to-PC live-sync check.
-7. Disconnect, then reconnect. Confirm stale values do not become authoritative before a new full state sync. Observe whether the controller returns to its prior ownership state when the FLOW session ends, as appropriate to DirectHCI's lifecycle.
+1. Start the GUI and, while disconnected, confirm the mixer page stays visible with device controls disabled.
+2. Click **Scan**, then **Connect**. Record whether `FLOW 8 LE` is found and which backend or error is shown.
+3. Without touching any mixer control, wait for the status to read **Connected**. The fragment count of the initial state comes from the received message, not from this checklist.
+4. Compare a few displayed values with the physical mixer before changing anything. This checks the initial synchronization.
+5. Make one safe, reversible change such as Mute on a suitable channel. Record the GUI intent, the TX completion, the physical result, the RX confirmation, and the final displayed value, then restore the original setting.
+6. Change a control on the mixer and record whether the GUI follows without a PC-originated command.
+7. Disconnect and reconnect. Confirm that stale values do not become authoritative before a new full state sync, and note whether the controller returns to its previous ownership state when the FLOW session ends.
 
-Meter requests, FX catalog calibration, snapshot mutation, output routing changes, phantom power, and factory reset are **not** part of this baseline sequence. Test them separately, with explicit recording of original settings and a recovery plan. Do not run destructive operations merely to fill a status table.
+Meter requests, FX catalog calibration, snapshot mutations, output routing, phantom power, and factory reset are not part of this baseline; test them separately with the original settings recorded and a recovery plan. Skip destructive operations unless they are the point of the test.
 
-## Result record
+## Recording results
 
-For each item, record **pass / fail / not run**, the first failing stage or command, whether the device physically changed, and whether the app's confirmed Store matched the device. Keep a distinction between transport write success and device acceptance. Update [validation status](validation.md) only for attributable real-device evidence; an offline build or simulator result does not count.
+For each item note **pass / fail / not run**, the first failing stage or command, whether the device changed physically, and whether the app's confirmed state matched the device. A successful transport write does not show that the device applied the change. Add results to [device observations](validation.md) only when they come from a real device.

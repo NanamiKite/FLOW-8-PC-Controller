@@ -99,11 +99,11 @@ pub(super) fn session_phase_text(phase: SessionPhase, language: Language) -> &'s
         SessionPhase::Disconnected => language.tr("Disconnected", "已断开"),
         SessionPhase::Scanning => language.tr("Scanning", "正在扫描"),
         SessionPhase::Connecting => language.tr("Connecting", "正在连接"),
-        SessionPhase::GattReady => language.tr("Device connected", "设备已连接"),
+        SessionPhase::GattReady => language.tr("Link ready", "链路就绪"),
         SessionPhase::RxArming => language.tr("Preparing device updates", "正在准备设备更新"),
         SessionPhase::Handshaking => language.tr("Completing connection", "正在完成连接"),
-        SessionPhase::StateSyncing => language.tr("Synchronizing state", "正在同步状态"),
-        SessionPhase::Ready => language.tr("Ready", "已就绪"),
+        SessionPhase::StateSyncing => language.tr("Syncing", "同步中"),
+        SessionPhase::Ready => language.tr("Connected", "已连接"),
         SessionPhase::Error => language.tr("Error", "错误"),
     }
 }
@@ -113,11 +113,11 @@ pub(super) fn session_state_text(state: SessionState, language: Language) -> &'s
         SessionState::Disconnected => language.tr("Disconnected", "已断开"),
         SessionState::Scanning => language.tr("Scanning", "正在扫描"),
         SessionState::Connecting => language.tr("Connecting", "正在连接"),
-        SessionState::GattReady => language.tr("Device connected", "设备已连接"),
+        SessionState::GattReady => language.tr("Link ready", "链路就绪"),
         SessionState::RxArming => language.tr("Preparing device updates", "正在准备设备更新"),
         SessionState::Handshaking => language.tr("Completing connection", "正在完成连接"),
-        SessionState::StateSyncing => language.tr("Synchronizing state", "正在同步状态"),
-        SessionState::Ready => language.tr("Ready", "已就绪"),
+        SessionState::StateSyncing => language.tr("Syncing", "同步中"),
+        SessionState::Ready => language.tr("Connected", "已连接"),
         SessionState::Error => language.tr("Error", "错误"),
     }
 }

@@ -11,7 +11,7 @@ fn main() -> io::Result<()> {
     }
 
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
-        compile_gnu_icon()?;
+        compile_gnu_resource()?;
     } else {
         winresource::WindowsResource::new()
             .set_icon("assets/flow8.ico")
@@ -20,13 +20,13 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-fn compile_gnu_icon() -> io::Result<()> {
+fn compile_gnu_resource() -> io::Result<()> {
     // winresource passes the manifest directory as -I<path> to windres. Its
     // preprocessor splits paths containing spaces, including the shared-folder
     // path used by this project. Keep every compiler input relative to OUT_DIR.
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
     fs::copy("assets/flow8.ico", out_dir.join("flow8.ico"))?;
-    fs::write(out_dir.join("flow8.rc"), "1 ICON \"flow8.ico\"\n")?;
+    fs::write(out_dir.join("flow8.rc"), resource_script())?;
 
     let target = env::var("TARGET").expect("Cargo sets TARGET");
     let cross_prefix = if env::var("HOST").expect("Cargo sets HOST") != target {
@@ -71,6 +71,59 @@ fn compile_gnu_icon() -> io::Result<()> {
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static:+whole-archive=flow8_icon");
     Ok(())
+}
+
+/// The icon plus a VERSIONINFO block, so the executable's property page shows
+/// the Cargo version. The MSVC path gets this from winresource. The block is
+/// written as `1 VERSIONINFO`: windres would otherwise file it under the name
+/// "VS_VERSION_INFO", which the Windows version API ignores.
+fn resource_script() -> String {
+    let version = env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let numbers: Vec<u32> = version
+        .split(['-', '+'])
+        .next()
+        .unwrap_or_default()
+        .split('.')
+        .map(|part| part.parse().unwrap_or(0))
+        .collect();
+    let part = |index: usize| numbers.get(index).copied().unwrap_or(0);
+    let flags = if env::var("DEBUG").as_deref() == Ok("true") {
+        "0x1L"
+    } else {
+        "0x0L"
+    };
+    format!(
+        "1 ICON \"flow8.ico\"\n\
+         1 VERSIONINFO\n\
+         FILEVERSION {0},{1},{2},{3}\n\
+         PRODUCTVERSION {0},{1},{2},{3}\n\
+         FILEFLAGSMASK 0x3fL\n\
+         FILEFLAGS {flags}\n\
+         FILEOS 0x40004L\n\
+         FILETYPE 0x1L\n\
+         FILESUBTYPE 0x0L\n\
+         BEGIN\n\
+             BLOCK \"StringFileInfo\"\n\
+             BEGIN\n\
+                 BLOCK \"040904b0\"\n\
+                 BEGIN\n\
+                     VALUE \"FileDescription\", \"FLOW 8 PC Controller\"\n\
+                     VALUE \"FileVersion\", \"{version}\"\n\
+                     VALUE \"OriginalFilename\", \"flow8-gui.exe\"\n\
+                     VALUE \"ProductName\", \"FLOW 8 PC Controller\"\n\
+                     VALUE \"ProductVersion\", \"{version}\"\n\
+                 END\n\
+             END\n\
+             BLOCK \"VarFileInfo\"\n\
+             BEGIN\n\
+                 VALUE \"Translation\", 0x409, 1200\n\
+             END\n\
+         END\n",
+        part(0),
+        part(1),
+        part(2),
+        part(3)
+    )
 }
 
 fn run(command: &mut Command, tool: &str) -> io::Result<()> {

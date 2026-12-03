@@ -11,7 +11,7 @@ use flow8_model::{FxId, InputId, MixDestination};
 
 impl Flow8App {
     /// Read-only send matrix and output summary, shown as the ROUTING
-    /// "Audio Matrix" tab. The caller owns scrolling and the content width.
+    /// "Routing Overview" tab. The caller owns scrolling and the content width.
     pub(in crate::app) fn topology_content(&self, ui: &mut egui::Ui, content_width: f32) {
         let colors = palette(ui);
         ui.with_layout(Layout::top_down(Align::Center), |ui| {
