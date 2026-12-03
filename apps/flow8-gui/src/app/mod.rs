@@ -169,6 +169,9 @@ pub(crate) struct Flow8App {
     discovered_devices: Vec<flow8_ble::DiscoveredDevice>,
     stage_layout_mode: bool,
     stage_positions: [Vec2; 7],
+    /// Set once a card is dragged or nudged; until then the stage spreads
+    /// the cards by the pitch at the current UI scale.
+    stage_positions_custom: bool,
     pending_confirmation: Option<PendingConfirmation>,
     snapshot_names_requested: bool,
     channel_labels_requested: bool,
@@ -219,12 +222,9 @@ impl Flow8App {
             runtime,
             discovered_devices: Vec::new(),
             stage_layout_mode: false,
-            stage_positions: std::array::from_fn(|index| {
-                Vec2::new(
-                    34.0 + (index % 4) as f32 * 190.0,
-                    42.0 + (index / 4) as f32 * 210.0,
-                )
-            }),
+            // Recomputed every frame until the first card is moved.
+            stage_positions: [Vec2::ZERO; 7],
+            stage_positions_custom: false,
             pending_confirmation: None,
             snapshot_names_requested: false,
             channel_labels_requested: false,

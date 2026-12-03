@@ -21,6 +21,21 @@ pub(super) fn waiting_for_device_text(language: Language) -> &'static str {
     language.tr("Waiting for device", "等待设备数据")
 }
 
+/// The one placeholder for a value the device has not reported.
+pub(super) const UNKNOWN_VALUE: &str = "—";
+
+/// Joins the parts the device has reported with the list separator. A row
+/// with nothing known reads [`UNKNOWN_VALUE`] instead of stacking dashes
+/// between separators.
+pub(super) fn join_known(parts: Vec<Option<String>>) -> String {
+    let known: Vec<String> = parts.into_iter().flatten().collect();
+    if known.is_empty() {
+        UNKNOWN_VALUE.to_owned()
+    } else {
+        known.join(" · ")
+    }
+}
+
 pub(super) fn setting_switch_text(language: Language, enabled: bool) -> &'static str {
     if enabled {
         language.tr("On", "开启")

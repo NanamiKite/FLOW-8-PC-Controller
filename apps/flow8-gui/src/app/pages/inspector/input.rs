@@ -1,13 +1,13 @@
 use crate::app::Flow8App;
 use crate::app::confirmation::ConfirmationAction;
-use crate::i18n::{destination_name, display_name, waiting_for_device_text};
+use crate::i18n::{destination_name, display_name, join_known, waiting_for_device_text};
 use crate::metrics::{GRID_VALUE_WIDTH, PARAMETER_SLIDER_MIN_WIDTH};
-use crate::theme::{card, palette, section_heading};
+use crate::theme::{add_enabled_ui_once, card, palette, section_heading};
 use crate::widgets::mute_button;
 use crate::widgets::{
     committed_text, eq_gain_graph, eq_gain_row, fader_level_text, parameter_response,
     parameter_slider_cell, parameter_value_cell, parameter_value_row, parse_route_level,
-    state_button, value_cell,
+    state_button, value_cell, value_placeholder,
 };
 use eframe::egui::{self, RichText, Vec2};
 use flow8_core::{ChannelStateTarget, SemanticCommand};
@@ -37,17 +37,16 @@ impl Flow8App {
         });
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.language.tr("Label", "名称")).color(colors.text));
-            let edited = ui
-                .add_enabled_ui(channel.icon.effective().is_some(), |ui| {
-                    committed_text(
-                        ui,
-                        ("channel-name", self.session_generation, id),
-                        channel.name.effective().map(String::as_str),
-                        CHANNEL_LABEL_MAX_BYTES,
-                        self.language,
-                    )
-                })
-                .inner;
+            let edited = add_enabled_ui_once(ui, channel.icon.effective().is_some(), |ui| {
+                committed_text(
+                    ui,
+                    ("channel-name", self.session_generation, id),
+                    channel.name.effective().map(String::as_str),
+                    CHANNEL_LABEL_MAX_BYTES,
+                    self.language,
+                )
+            })
+            .inner;
             if let Some(icon) = channel.icon.effective().copied()
                 && let Some(label) = edited
             {
@@ -116,17 +115,16 @@ impl Flow8App {
                     .effective()
                     .copied()
                     .zip(channel.high_pass_hz.effective().copied());
-                let clicked = ui
-                    .add_enabled_ui(setting.is_some(), |ui| {
-                        state_button(
-                            ui,
-                            setting.is_some_and(|(enabled, _)| enabled),
-                            self.language.tr("Low Cut", "低切"),
-                            colors.yellow,
-                        )
-                        .clicked()
-                    })
-                    .inner;
+                let clicked = add_enabled_ui_once(ui, setting.is_some(), |ui| {
+                    state_button(
+                        ui,
+                        setting.is_some_and(|(enabled, _)| enabled),
+                        self.language.tr("Low Cut", "低切"),
+                        colors.yellow,
+                    )
+                    .clicked()
+                })
+                .inner;
                 if clicked && let Some((hpf, frequency)) = setting {
                     self.dispatch(SemanticCommand::SetHighPass {
                         input: id,
@@ -202,129 +200,142 @@ impl Flow8App {
                 .spacing(Vec2::new(self.metrics.spacing, self.metrics.spacing))
                 .show(ui, |ui| {
                     ui.spacing_mut().slider_width = slider_width;
-                    if channel.capabilities.gain {
-                        let mut gain = *channel.gain_db.effective().unwrap_or(&0.0);
-                        if self.grid_parameter_row(
+                    if channel.capabilities.gain
+                        && let Some(gain) = self.grid_parameter_row(
                             ui,
                             self.language.tr("Gain", "增益"),
-                            &mut gain,
+                            channel.gain_db.effective().copied(),
                             specs::INPUT_GAIN_DISPLAY,
                             true,
-                        ) {
-                            self.dispatch(SemanticCommand::SetGain {
-                                input: id,
-                                db: gain,
-                            });
-                        }
+                        )
+                    {
+                        self.dispatch(SemanticCommand::SetGain {
+                            input: id,
+                            db: gain,
+                        });
                     }
-                    let mut pan = *channel.pan.effective().unwrap_or(&0.0);
-                    if self.grid_parameter_row(ui, pan_label, &mut pan, specs::PAN, true) {
+                    if let Some(pan) = self.grid_parameter_row(
+                        ui,
+                        pan_label,
+                        channel.pan.effective().copied(),
+                        specs::PAN,
+                        true,
+                    ) {
                         self.dispatch(SemanticCommand::SetPan {
                             input: id,
                             value: pan,
                         });
                     }
                     let route_state = &channel.route_levels[destination.index()];
-                    let mut route = route_state
-                        .effective()
-                        .copied()
-                        .unwrap_or(specs::ROUTE_LEVEL.default);
-                    let route_changed = {
-                        let original = route;
-                        ui.label(
-                            RichText::new(&route_label)
-                                .size(self.metrics.label_font())
-                                .color(colors.secondary),
-                        );
-                        let slider =
-                            parameter_slider_cell(ui, &mut route, specs::ROUTE_LEVEL, true);
-                        // The send is stored normalized but shown in dB like the
-                        // strip fader; typed dB values map back through the curve.
-                        let cell = value_cell(
-                            ui,
-                            egui::DragValue::new(&mut route)
-                                .range(0.0..=1.0)
-                                .speed(0.005)
-                                .custom_formatter(|value, _| {
-                                    format!("{} dB", fader_level_text(value as f32))
-                                })
-                                .custom_parser(parse_route_level),
-                            true,
-                        );
-                        ui.end_row();
-                        parameter_response(ui, slider.union(cell), &mut route, original).changed()
+                    // The send is stored normalized but shown in dB like the
+                    // strip fader; typed dB values map back through the curve.
+                    let route_edit = match route_state.effective().copied() {
+                        Some(original) => {
+                            let mut route = original;
+                            self.grid_row_label(ui, &route_label);
+                            let slider =
+                                parameter_slider_cell(ui, &mut route, specs::ROUTE_LEVEL, true);
+                            let cell = value_cell(
+                                ui,
+                                egui::DragValue::new(&mut route)
+                                    .range(0.0..=1.0)
+                                    .speed(0.005)
+                                    .custom_formatter(|value, _| {
+                                        format!("{} dB", fader_level_text(value as f32))
+                                    })
+                                    .custom_parser(parse_route_level),
+                                true,
+                            );
+                            ui.end_row();
+                            parameter_response(ui, slider.union(cell), &mut route, original)
+                                .changed()
+                                .then_some(route)
+                        }
+                        None => {
+                            self.grid_unknown_row(ui, &route_label, specs::ROUTE_LEVEL);
+                            None
+                        }
                     };
-                    if route_changed {
+                    if let Some(route) = route_edit {
                         self.dispatch(SemanticCommand::SetRouteLevel {
                             source: id,
                             destination,
                             normalized: route,
                         });
                     }
-                    if channel.capabilities.high_pass {
-                        let mut frequency = channel
-                            .high_pass_hz
-                            .effective()
-                            .copied()
-                            .unwrap_or(specs::HIGH_PASS.default);
-                        if self.grid_parameter_row(
+                    if channel.capabilities.high_pass
+                        && let Some(frequency) = self.grid_parameter_row(
                             ui,
                             low_cut_label,
-                            &mut frequency,
+                            channel.high_pass_hz.effective().copied(),
                             specs::HIGH_PASS,
                             low_cut == Some(true),
-                        ) {
-                            self.dispatch(SemanticCommand::SetHighPass {
-                                input: id,
-                                enabled: true,
-                                frequency_hz: frequency.round() as u16,
-                            });
-                        }
+                        )
+                    {
+                        self.dispatch(SemanticCommand::SetHighPass {
+                            input: id,
+                            enabled: true,
+                            frequency_hz: frequency.round() as u16,
+                        });
                     }
-                    if channel.capabilities.compressor {
-                        let mut compressor = channel
-                            .compressor
-                            .amount
-                            .effective()
-                            .copied()
-                            .unwrap_or(0.0);
-                        if self.grid_parameter_row(
+                    if channel.capabilities.compressor
+                        && let Some(compressor) = self.grid_parameter_row(
                             ui,
                             self.language.tr("Compressor", "压缩器"),
-                            &mut compressor,
+                            channel.compressor.amount.effective().copied(),
                             specs::COMPRESSOR_AMOUNT,
                             true,
-                        ) {
-                            self.dispatch(SemanticCommand::SetCompressorAmount {
-                                input: id,
-                                amount: compressor,
-                            });
-                        }
+                        )
+                    {
+                        self.dispatch(SemanticCommand::SetCompressorAmount {
+                            input: id,
+                            amount: compressor,
+                        });
                     }
                 });
         });
     }
 
-    /// One grid row: label | slider | value. Returns true only for a user edit.
+    /// One grid row: label | slider | value. Returns the value only for a
+    /// user edit; an unreported value shows a parked slider and a dash.
     fn grid_parameter_row(
         &mut self,
         ui: &mut egui::Ui,
         label: &str,
-        value: &mut f32,
+        value: Option<f32>,
         spec: ParameterSpec,
         enabled: bool,
-    ) -> bool {
-        let colors = palette(ui);
-        let original = *value;
+    ) -> Option<f32> {
+        let Some(original) = value else {
+            self.grid_unknown_row(ui, label, spec);
+            return None;
+        };
+        let mut value = original;
+        self.grid_row_label(ui, label);
+        let slider = parameter_slider_cell(ui, &mut value, spec, enabled);
+        let cell = parameter_value_cell(ui, &mut value, spec, enabled);
+        ui.end_row();
+        parameter_response(ui, slider.union(cell), &mut value, original)
+            .changed()
+            .then_some(value)
+    }
+
+    /// The row of a parameter the device has not reported: the slider parked
+    /// disabled at its default and a dash where the value goes.
+    fn grid_unknown_row(&self, ui: &mut egui::Ui, label: &str, spec: ParameterSpec) {
+        self.grid_row_label(ui, label);
+        let mut parked = spec.default;
+        parameter_slider_cell(ui, &mut parked, spec, false);
+        value_placeholder(ui);
+        ui.end_row();
+    }
+
+    fn grid_row_label(&self, ui: &mut egui::Ui, label: &str) {
         ui.label(
             RichText::new(label)
                 .size(self.metrics.label_font())
-                .color(colors.secondary),
+                .color(palette(ui).secondary),
         );
-        let slider = parameter_slider_cell(ui, value, spec, enabled);
-        let cell = parameter_value_cell(ui, value, spec, enabled);
-        ui.end_row();
-        parameter_response(ui, slider.union(cell), value, original).changed()
     }
 
     fn input_eq_controls(&mut self, ui: &mut egui::Ui, id: InputId, channel: &InputChannelState) {
@@ -362,13 +373,19 @@ impl Flow8App {
                 // The live values are presentation only: hashing them into
                 // the widget ID resets expansion and child edits as they change.
                 egui::CollapsingHeader::new(
-                    RichText::new(format!(
-                        "{} {}  ·  {:.0} Hz  ·  {:+.1} dB",
-                        self.language.tr("Band", "频段"),
-                        index + 1,
-                        band.frequency_hz.effective().unwrap_or(&0.0),
-                        band.gain_db.effective().unwrap_or(&0.0)
-                    ))
+                    RichText::new(join_known(vec![
+                        Some(format!(
+                            "{} {}",
+                            self.language.tr("Band", "频段"),
+                            index + 1
+                        )),
+                        band.frequency_hz
+                            .effective()
+                            .map(|frequency| format!("{frequency:.0} Hz")),
+                        band.gain_db
+                            .effective()
+                            .map(|gain| format!("{gain:+.1} dB")),
+                    ]))
                     .color(colors.text),
                 )
                 .id_salt(("input-peq-band", self.session_generation, id, index))

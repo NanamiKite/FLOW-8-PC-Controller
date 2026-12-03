@@ -29,12 +29,16 @@ pub(super) struct Palette {
     pub(super) control_track: Color32,
     pub(super) control_thumb: Color32,
     pub(super) control_thumb_border: Color32,
+    /// Trough behind a segmented control; the accent segment sits inside it.
+    pub(super) segment_trough: Color32,
     pub(super) mixer_divider: Color32,
     pub(super) active_badge_text: Color32,
     pub(super) active_badge_surface: Color32,
     pub(super) stage_surface: Color32,
     pub(super) stage_selected_surface: Color32,
     pub(super) stage_ring: Color32,
+    /// Reference dots and canvas edge of the Layout-mode stage.
+    pub(super) stage_grid: Color32,
     pub(super) meter_surface: Color32,
     pub(super) master_surface: Color32,
     pub(super) menu_shadow: Color32,
@@ -63,12 +67,14 @@ const DARK: Palette = Palette {
     control_track: Color32::from_rgb(52, 57, 67),
     control_thumb: Color32::from_rgb(215, 220, 227),
     control_thumb_border: Color32::from_rgb(90, 96, 105),
+    segment_trough: Color32::from_rgb(13, 15, 18),
     mixer_divider: Color32::from_rgb(78, 88, 103),
     active_badge_text: Color32::from_rgb(200, 240, 213),
     active_badge_surface: Color32::from_rgb(27, 48, 35),
     stage_surface: Color32::from_rgb(14, 16, 19),
     stage_selected_surface: Color32::from_rgb(38, 36, 27),
     stage_ring: Color32::from_rgb(50, 55, 63),
+    stage_grid: Color32::from_rgb(30, 33, 39),
     meter_surface: Color32::from_rgb(12, 14, 17),
     master_surface: Color32::from_rgb(29, 35, 45),
     menu_shadow: Color32::from_black_alpha(160),
@@ -97,12 +103,14 @@ const LIGHT: Palette = Palette {
     control_track: Color32::from_rgb(139, 154, 158),
     control_thumb: Color32::from_rgb(252, 252, 249),
     control_thumb_border: Color32::from_rgb(155, 170, 173),
+    segment_trough: Color32::from_rgb(226, 231, 228),
     mixer_divider: Color32::from_rgb(196, 206, 204),
     active_badge_text: Color32::from_rgb(62, 110, 82),
     active_badge_surface: Color32::from_rgb(221, 234, 224),
     stage_surface: Color32::from_rgb(225, 230, 225),
     stage_selected_surface: Color32::from_rgb(243, 237, 219),
     stage_ring: Color32::from_rgb(193, 205, 199),
+    stage_grid: Color32::from_rgb(207, 213, 208),
     meter_surface: Color32::from_rgb(215, 223, 218),
     master_surface: Color32::from_rgb(232, 238, 240),
     menu_shadow: Color32::from_black_alpha(48),
@@ -129,6 +137,22 @@ pub(super) fn card_frame(ui: &egui::Ui) -> egui::Frame {
 
 pub(super) fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     card_frame(ui).show(ui, add).inner
+}
+
+/// `ui.add_enabled_ui(enabled, add)` without a second fade. egui multiplies
+/// the disabled alpha of a child by its parent's, so a control that is off
+/// inside an already disabled section would dim to a quarter and no longer
+/// match its neighbours; the child inherits the parent's disabled state.
+pub(super) fn add_enabled_ui_once<R>(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    if enabled || !ui.is_enabled() {
+        ui.scope(add)
+    } else {
+        ui.add_enabled_ui(false, add)
+    }
 }
 
 pub(super) fn topology_bus_color(ui: &egui::Ui, destination: MixDestination) -> Color32 {

@@ -1,6 +1,7 @@
 use crate::app::{Flow8App, bus_id_for_destination};
 use crate::i18n::{destination_name, display_name};
 use crate::theme::palette;
+use crate::widgets::action_button;
 use eframe::egui::{self, Align, Layout};
 use flow8_core::{ChannelStateTarget, SemanticCommand};
 use flow8_model::{FxId, MixDestination};
@@ -32,10 +33,7 @@ impl Flow8App {
             );
             controls(self, ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add(egui::Button::new(
-                        egui::RichText::new(self.language.tr("Refresh", "刷新")).color(colors.text),
-                    ))
+                if action_button(ui, self.language.tr("Refresh", "刷新"))
                     .on_hover_text(self.language.tr("Refresh channel", "刷新通道"))
                     .clicked()
                 {
