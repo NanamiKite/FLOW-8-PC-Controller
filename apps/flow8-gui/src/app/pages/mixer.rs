@@ -1,13 +1,14 @@
 use crate::app::{Flow8App, input_eq_modified};
-use crate::i18n::{channel_number, destination_name};
+use crate::i18n::{UNKNOWN_VALUE, channel_number, destination_name};
 use crate::metrics::{
     LayoutMetrics, MASTER_WIDTH, MIXER_DIVIDER_WIDTH, MIXER_SCROLL_BAR_WIDTH,
     STRIP_METER_MIN_WIDTH, STRIP_ROW_INSET,
 };
 use crate::theme::{SCROLL_HANDLE_DRAG, SCROLL_HANDLE_HOVER, SCROLL_HANDLE_REST, palette};
 use crate::widgets::{
-    StripAction, channel_min_width, channel_strip, fader_level_text, fader_min_width, fader_sized,
-    meter_widget_sized, mixer_divider, state_button, state_button_sized, strip_controls,
+    StripAction, action_button, channel_min_width, channel_strip, fader_level_text,
+    fader_min_width, fader_sized, meter_widget_sized, mixer_divider, state_button,
+    state_button_sized, strip_controls,
 };
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, Color32, Layout, Pos2, Rect, Stroke, Vec2};
@@ -386,32 +387,31 @@ impl Flow8App {
                                 );
                             },
                         );
-                        if ui
-                            .add(egui::Button::new(
-                                egui::RichText::new(self.language.tr("Output / FX", "输出 / FX"))
-                                    .color(colors.text),
-                            ))
-                            .clicked()
+                        if action_button(ui, self.language.tr("Output / FX", "输出 / FX")).clicked()
                         {
                             self.inspector_open = true;
                             self.inspector_input = false;
                         }
                     },
                 );
-                let (mut master, meter, confirmed_master) =
+                // An unreported level parks at the bottom like the channel
+                // sends, never as a lit 0 dB bar.
+                let (mut master, meter, confirmed_master, master_known) =
                     if let Some(bus) = self.store.state.bus_for_destination(destination) {
                         (
-                            *bus.master_level.effective().unwrap_or(&0.75),
+                            *bus.master_level.effective().unwrap_or(&0.0),
                             self.output_meter_display[destination.index()].display_db,
                             bus.master_level.confirmed,
+                            bus.master_level.effective().is_some(),
                         )
                     } else {
                         let fx = &self.store.state.effects
                             [usize::from(destination == MixDestination::Fx2)];
                         (
-                            *fx.master_level.effective().unwrap_or(&0.75),
+                            *fx.master_level.effective().unwrap_or(&0.0),
                             self.output_meter_display[destination.index()].display_db,
                             fx.master_level.confirmed,
+                            fx.master_level.effective().is_some(),
                         )
                     };
                 ui.push_id(destination.index(), |ui| {
@@ -448,11 +448,23 @@ impl Flow8App {
                         },
                     )
                 });
-                ui.label(
-                    egui::RichText::new(format!("{} dB", fader_level_text(master)))
+                // Centered like the channel footers; the frame's layout is
+                // left-aligned.
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new(if master_known {
+                            format!("{} dB", fader_level_text(master))
+                        } else {
+                            UNKNOWN_VALUE.to_owned()
+                        })
                         .strong()
-                        .color(colors.text),
-                );
+                        .color(if master_known {
+                            colors.text
+                        } else {
+                            colors.secondary
+                        }),
+                    );
+                });
             });
     }
 }

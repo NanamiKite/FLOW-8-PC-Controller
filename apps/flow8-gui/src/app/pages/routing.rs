@@ -1,9 +1,9 @@
 use super::inspector::fx_setup_values;
 use crate::app::{Flow8App, RoutingTab};
-use crate::i18n::{Language, destination_name, waiting_for_device_text};
+use crate::i18n::{Language, UNKNOWN_VALUE, destination_name, waiting_for_device_text};
 use crate::metrics::{ROUTING_CONTENT_MAX_WIDTH, STATE_BUTTON_MIN_WIDTH, UiMetrics};
-use crate::theme::{card_frame, palette, section_heading};
-use crate::widgets::{setting_button_sized, state_button_sized};
+use crate::theme::{add_enabled_ui_once, card_frame, palette, section_heading};
+use crate::widgets::{action_button, segmented_choice, setting_button_sized, state_button_sized};
 use eframe::egui::containers::frame::Prepared;
 use eframe::egui::{self, Align, Color32, FontId, Layout, Vec2};
 use flow8_core::{KnownSetting, SemanticCommand};
@@ -134,59 +134,80 @@ impl Flow8App {
             language.tr("USB / BLUETOOTH", "USB / 蓝牙"),
             colors.blue,
             |ui| {
-                let streaming = settings.usb_streaming.effective().copied();
-                if let Some(value) = setting_row(
-                    ui,
-                    layout,
-                    language.tr("Recording / Streaming", "录音 / 推流"),
-                    |ui| routing_switch(ui, layout, streaming, ready, language, colors.blue),
-                ) {
-                    self.dispatch(SemanticCommand::SetSetting(KnownSetting::UsbStreaming(
-                        value,
-                    )));
-                }
-                ui.separator();
-                for (source, destination, current, setting) in [
-                    (
-                        "USB 1/2",
-                        language.tr("Input 5/6", "输入 5/6"),
-                        settings.input56_from_usb12.effective().copied(),
-                        KnownSetting::Input56FromUsb12 as fn(bool) -> KnownSetting,
-                    ),
-                    (
-                        "USB 3/4",
-                        language.tr("Input 7/8", "输入 7/8"),
-                        settings.input78_from_usb34.effective().copied(),
-                        KnownSetting::Input78FromUsb34 as fn(bool) -> KnownSetting,
-                    ),
-                ] {
-                    if let Some(value) =
-                        route_row(ui, layout, source, destination, layout.switch_width, |ui| {
-                            routing_switch(ui, layout, current, ready, language, colors.blue)
-                        })
-                    {
-                        self.dispatch(SemanticCommand::SetSetting(setting(value)));
-                    }
-                }
-                ui.separator();
-                for (label, current, setting) in [
-                    (
-                        language.tr("Bluetooth / USB to Headphones Only", "蓝牙 / USB 仅送耳机"),
-                        settings.phones_only.effective().copied(),
-                        KnownSetting::PhonesOnly as fn(bool) -> KnownSetting,
-                    ),
-                    (
-                        language.tr("Bluetooth / USB source switch", "蓝牙 / USB 信号源切换"),
-                        settings.bt_usb_switch.effective().copied(),
-                        KnownSetting::BtUsbSwitch as fn(bool) -> KnownSetting,
-                    ),
-                ] {
-                    if let Some(value) = setting_row(ui, layout, label, |ui| {
-                        routing_switch(ui, layout, current, ready, language, colors.blue)
-                    }) {
-                        self.dispatch(SemanticCommand::SetSetting(setting(value)));
-                    }
-                }
+                // One two-column grid: every switch sits in the same column,
+                // including the two USB-to-input routes whose "source →
+                // destination" label spans the label column.
+                egui::Grid::new("usb-routing")
+                    .num_columns(2)
+                    .spacing(Vec2::new(layout.control_gap, ui.spacing().item_spacing.y))
+                    .show(ui, |ui| {
+                        grid_label(
+                            ui,
+                            layout,
+                            language.tr("Recording / Streaming", "录音 / 推流"),
+                        );
+                        if let Some(value) = routing_switch(
+                            ui,
+                            layout,
+                            settings.usb_streaming.effective().copied(),
+                            ready,
+                            language,
+                            colors.blue,
+                        ) {
+                            self.dispatch(SemanticCommand::SetSetting(KnownSetting::UsbStreaming(
+                                value,
+                            )));
+                        }
+                        ui.end_row();
+                        grid_rule(ui);
+                        for (source, destination, current, setting) in [
+                            (
+                                "USB 1/2",
+                                language.tr("Input 5/6", "输入 5/6"),
+                                settings.input56_from_usb12.effective().copied(),
+                                KnownSetting::Input56FromUsb12 as fn(bool) -> KnownSetting,
+                            ),
+                            (
+                                "USB 3/4",
+                                language.tr("Input 7/8", "输入 7/8"),
+                                settings.input78_from_usb34.effective().copied(),
+                                KnownSetting::Input78FromUsb34 as fn(bool) -> KnownSetting,
+                            ),
+                        ] {
+                            grid_route_label(ui, layout, source, destination);
+                            if let Some(value) =
+                                routing_switch(ui, layout, current, ready, language, colors.blue)
+                            {
+                                self.dispatch(SemanticCommand::SetSetting(setting(value)));
+                            }
+                            ui.end_row();
+                        }
+                        grid_rule(ui);
+                        for (label, current, setting) in [
+                            (
+                                language.tr(
+                                    "Bluetooth / USB to Headphones Only",
+                                    "蓝牙 / USB 仅送耳机",
+                                ),
+                                settings.phones_only.effective().copied(),
+                                KnownSetting::PhonesOnly as fn(bool) -> KnownSetting,
+                            ),
+                            (
+                                language
+                                    .tr("Bluetooth / USB source switch", "蓝牙 / USB 信号源切换"),
+                                settings.bt_usb_switch.effective().copied(),
+                                KnownSetting::BtUsbSwitch as fn(bool) -> KnownSetting,
+                            ),
+                        ] {
+                            grid_label(ui, layout, label);
+                            if let Some(value) =
+                                routing_switch(ui, layout, current, ready, language, colors.blue)
+                            {
+                                self.dispatch(SemanticCommand::SetSetting(setting(value)));
+                            }
+                            ui.end_row();
+                        }
+                    });
             },
         )
     }
@@ -235,12 +256,12 @@ impl Flow8App {
                     layout,
                     language.tr("Monitor tap", "监听取样点"),
                     |ui| {
-                        routing_toggle(
+                        routing_choice(
                             ui,
                             layout,
-                            monitor_post,
                             ready,
-                            ["PRE", "POST"],
+                            monitor_post,
+                            [(false, "PRE"), (true, "POST")],
                             colors.green,
                         )
                     },
@@ -379,11 +400,21 @@ impl Flow8App {
             self.language.tr("OUTPUT DELAY", "输出延迟"),
             colors.text,
         );
-        for (index, bus, destination) in [
-            (0, MixBusId::Main, MixDestination::Main),
-            (1, MixBusId::Monitor1, MixDestination::Monitor1),
-            (2, MixBusId::Monitor2, MixDestination::Monitor2),
-        ] {
+        // The confirmed-delay note belongs to the entry above it: no gap
+        // inside the bus group beyond the note's own line leading, and four
+        // spacings before the next group.
+        let group_gap = 4.0 * self.metrics.spacing;
+        for (index, (bus, destination)) in [
+            (MixBusId::Main, MixDestination::Main),
+            (MixBusId::Monitor1, MixDestination::Monitor1),
+            (MixBusId::Monitor2, MixDestination::Monitor2),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if index > 0 {
+                ui.add_space((group_gap - ui.spacing().item_spacing.y).max(0.0));
+            }
             let delay = &self
                 .store
                 .state
@@ -395,58 +426,91 @@ impl Flow8App {
             if !self.delay_ms_dirty[index] {
                 self.delay_ms_draft[index] = current_ticks.map(format_delay_ms).unwrap_or_default();
             }
-            setting_row(ui, layout, destination_name(destination), |ui| {
-                ui.add_enabled_ui(ready, |ui| {
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut self.delay_ms_draft[index])
-                                .id_salt(("output-delay-ms", index))
-                                .hint_text("—")
-                                .desired_width(100.0 * self.metrics.ui_scale),
-                        )
-                        .changed()
-                    {
-                        self.delay_ms_dirty[index] = true;
-                    }
-                    ui.label("ms");
-                    if ui
-                        .add_enabled(
-                            self.delay_ms_dirty[index],
-                            egui::Button::new(self.language.tr("Apply", "应用")),
-                        )
-                        .clicked()
-                    {
-                        match parse_delay_ms(&self.delay_ms_draft[index]) {
-                            Some(ticks) => {
-                                if current_ticks != Some(ticks) {
-                                    self.dispatch(SemanticCommand::SetDelay { bus, ticks });
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    // Every part of the row sits on one center line: name, entry,
+                    // unit and the submit button.
+                    centered_row(ui, layout, |ui| {
+                        grid_label(ui, layout, destination_name(destination));
+                        ui.add_enabled_ui(ready, |ui| {
+                            // Values are readouts: bright text, not egui's dim default.
+                            ui.visuals_mut().override_text_color = Some(colors.text);
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.delay_ms_draft[index])
+                                        .id_salt(("output-delay-ms", index))
+                                        .hint_text(UNKNOWN_VALUE)
+                                        .desired_width(100.0 * self.metrics.ui_scale),
+                                )
+                                .changed()
+                            {
+                                self.delay_ms_dirty[index] = true;
+                            }
+                            ui.label("ms");
+                            if add_enabled_ui_once(ui, self.delay_ms_dirty[index], |ui| {
+                                action_button(ui, self.language.tr("Apply", "应用"))
+                            })
+                            .inner
+                            .clicked()
+                            {
+                                match parse_delay_ms(&self.delay_ms_draft[index]) {
+                                    Some(ticks) => {
+                                        if current_ticks != Some(ticks) {
+                                            self.dispatch(SemanticCommand::SetDelay { bus, ticks });
+                                        }
+                                        self.delay_ms_dirty[index] = false;
+                                    }
+                                    None => {
+                                        self.message = self
+                                            .language
+                                            .tr(
+                                                "Enter a valid non-negative delay.",
+                                                "请输入有效的非负延迟值。",
+                                            )
+                                            .into();
+                                    }
                                 }
-                                self.delay_ms_dirty[index] = false;
                             }
-                            None => {
-                                self.message = self
-                                    .language
-                                    .tr(
-                                        "Enter a valid non-negative delay.",
-                                        "请输入有效的非负延迟值。",
-                                    )
-                                    .into();
-                            }
-                        }
+                        });
+                    });
+                    if let Some(ticks) = confirmed_ticks {
+                        // Under the entry, not under the row label. A stock
+                        // horizontal() reserves a full control height and
+                        // centers the note in it, which reads as floating
+                        // between the two groups.
+                        let note = format!(
+                            "{}: {} ms",
+                            self.language.tr("Current delay", "当前延迟"),
+                            format_delay_ms(ticks),
+                        );
+                        let note_height = ui
+                            .painter()
+                            .layout_no_wrap(
+                                note.clone(),
+                                FontId::proportional(self.metrics.small_font),
+                                colors.secondary,
+                            )
+                            .size()
+                            .y
+                            .ceil();
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(ui.available_width(), note_height),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.add_space(layout.label_width + layout.control_gap);
+                                ui.label(
+                                    egui::RichText::new(note)
+                                        .size(self.metrics.small_font)
+                                        .color(colors.secondary),
+                                );
+                            },
+                        );
                     }
-                });
-            });
-            if let Some(ticks) = confirmed_ticks {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{}: {} ms",
-                        self.language.tr("Current delay", "当前延迟"),
-                        format_delay_ms(ticks),
-                    ))
-                    .size(self.metrics.small_font)
-                    .color(colors.secondary),
-                );
-            }
+                },
+            );
         }
     }
 
@@ -514,20 +578,29 @@ impl Flow8App {
                                 label_width: layout.output_label_width,
                                 ..layout
                             };
+                            // The same Off/On switch as every other boolean; the
+                            // row name carries which mode "On" means.
                             for (label, current, setting) in [
                                 (
-                                    "MAIN",
+                                    "MAIN −10 dBV",
                                     settings.main_minus_10_dbv.effective().copied(),
                                     KnownSetting::MainMinus10Dbv as fn(bool) -> KnownSetting,
                                 ),
                                 (
-                                    "MON1/2",
+                                    "MON1/2 −10 dBV",
                                     settings.monitor_minus_10_dbv.effective().copied(),
                                     KnownSetting::MonitorMinus10Dbv as fn(bool) -> KnownSetting,
                                 ),
                             ] {
                                 if let Some(value) = setting_row(ui, levels, label, |ui| {
-                                    output_level_switch(ui, layout, current, ready, language)
+                                    routing_switch(
+                                        ui,
+                                        layout,
+                                        current,
+                                        ready,
+                                        language,
+                                        colors.secondary,
+                                    )
                                 }) {
                                     self.dispatch(SemanticCommand::SetSetting(setting(value)));
                                 }
@@ -581,6 +654,7 @@ struct RoutingLayout {
     secondary_font: f32,
     control_gap: f32,
     gap: f32,
+    scale: f32,
 }
 
 impl RoutingLayout {
@@ -616,7 +690,7 @@ impl RoutingLayout {
         let choice_width = (measure("MONITOR").max(measure("USB 3/4")) + button_padding)
             .ceil()
             .max(STATE_BUTTON_MIN_WIDTH);
-        let choices_width = 3.0 * choice_width + 2.0 * metrics.spacing;
+        let choices_width = 3.0 * choice_width;
         let source_width = measure("USB 3/4").max(84.0 * metrics.ui_scale);
         let arrow_width = 28.0 * metrics.ui_scale;
         let fx_button_width = ["MAIN", "MON1", "MON2"]
@@ -625,8 +699,8 @@ impl RoutingLayout {
             .fold(STATE_BUTTON_MIN_WIDTH - button_padding, f32::max)
             + button_padding;
         let fx_choices_width = 3.0 * fx_button_width + 2.0 * metrics.spacing;
-        let output_label_width = measure("MON1/2").ceil();
-        let switch_width = choice_width.max(measure("−10 dBV") + button_padding).ceil();
+        let output_label_width = measure("MON1/2 −10 dBV").ceil();
+        let switch_width = choice_width;
         let output_route_min_width = source_width
             + arrow_width
             + measure(language.tr("MONITOR OUT 2", "监听输出 2"))
@@ -659,6 +733,7 @@ impl RoutingLayout {
             secondary_font: metrics.secondary_font.max(12.0),
             control_gap: metrics.spacing,
             gap,
+            scale: metrics.ui_scale,
         }
     }
 }
@@ -694,19 +769,67 @@ fn setting_row<R>(
     label: &str,
     control: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let colors = palette(ui);
     ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(
-            Vec2::new(layout.label_width, layout.row_height),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.set_max_width(layout.label_width);
-                ui.set_min_size(Vec2::new(layout.label_width, layout.row_height));
-                ui.add(egui::Label::new(egui::RichText::new(label).color(colors.text)).wrap());
-            },
-        );
+        grid_label(ui, layout, label);
         control(ui)
     })
+    .inner
+}
+
+/// Label column of a routing row, wrapped to its fixed width so the control
+/// column after it lines up across rows and cards.
+fn grid_label(ui: &mut egui::Ui, layout: RoutingLayout, label: &str) {
+    let colors = palette(ui);
+    ui.allocate_ui_with_layout(
+        Vec2::new(layout.label_width, layout.row_height),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_max_width(layout.label_width);
+            ui.set_min_size(Vec2::new(layout.label_width, layout.row_height));
+            ui.add(egui::Label::new(egui::RichText::new(label).color(colors.text)).wrap());
+        },
+    );
+}
+
+/// "source → destination" label spanning the label column of a routing grid.
+fn grid_route_label(ui: &mut egui::Ui, layout: RoutingLayout, source: &str, destination: &str) {
+    let colors = palette(ui);
+    ui.allocate_ui_with_layout(
+        Vec2::new(layout.label_width, layout.row_height),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_size(Vec2::new(layout.label_width, layout.row_height));
+            ui.label(egui::RichText::new(source).strong().color(colors.text));
+            ui.label(egui::RichText::new("→").color(colors.secondary));
+            ui.label(egui::RichText::new(destination).color(colors.text));
+        },
+    );
+}
+
+/// Rule between two groups of rows inside a routing grid. A `separator` in a
+/// grid cell would only span that cell's column.
+fn grid_rule(ui: &egui::Ui) {
+    let y = ui.cursor().top() - 0.5 * ui.spacing().item_spacing.y;
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        y,
+        egui::Stroke::new(1.0, palette(ui).border),
+    );
+}
+
+/// One routing row on a single center line. The row is exactly one control
+/// tall, so `Align::Center` centers against the control height rather than
+/// the space left below the row.
+fn centered_row<R>(
+    ui: &mut egui::Ui,
+    layout: RoutingLayout,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), layout.row_height),
+        Layout::left_to_right(Align::Center),
+        add,
+    )
     .inner
 }
 
@@ -756,40 +879,6 @@ fn route_row<R>(
     .inner
 }
 
-fn output_level_switch(
-    ui: &mut egui::Ui,
-    layout: RoutingLayout,
-    value: Option<bool>,
-    ready: bool,
-    language: Language,
-) -> Option<bool> {
-    let colors = palette(ui);
-    let (label, status) = match value {
-        Some(true) => ("−10 dBV", language.tr("On", "开启")),
-        Some(false) => ("−10 dBV", language.tr("Off", "关闭")),
-        None => ("—", waiting_for_device_text(language)),
-    };
-    let clicked = ui
-        .add_enabled_ui(ready && value.is_some(), |ui| {
-            setting_button_sized(
-                ui,
-                value == Some(true),
-                label,
-                colors.text,
-                Vec2::new(layout.switch_width, layout.row_height),
-            )
-            .on_hover_text(status)
-            .on_disabled_hover_text(status)
-            .clicked()
-        })
-        .inner;
-    if clicked {
-        value.map(|value| !value)
-    } else {
-        None
-    }
-}
-
 fn routing_switch(
     ui: &mut egui::Ui,
     layout: RoutingLayout,
@@ -816,7 +905,7 @@ fn routing_toggle(
     labels: [&str; 2],
     accent: Color32,
 ) -> Option<bool> {
-    let label = value.map_or("—", |value| labels[usize::from(value)]);
+    let label = value.map_or(UNKNOWN_VALUE, |value| labels[usize::from(value)]);
     let clicked = ui
         .add_enabled_ui(ready && value.is_some(), |ui| {
             setting_button_sized(
@@ -845,22 +934,16 @@ fn routing_choice<T: Copy + PartialEq, const N: usize>(
     accent: Color32,
 ) -> Option<T> {
     let mut selected = None;
-    ui.add_enabled_ui(ready && value.is_some(), |ui| {
-        ui.horizontal(|ui| {
-            for (candidate, label) in choices {
-                if setting_button_sized(
-                    ui,
-                    value == Some(candidate),
-                    label,
-                    accent,
-                    Vec2::new(layout.choice_width, layout.row_height),
-                )
-                .clicked()
-                {
-                    selected = Some(candidate);
-                }
-            }
-        });
+    add_enabled_ui_once(ui, ready && value.is_some(), |ui| {
+        selected = segmented_choice(
+            ui,
+            value,
+            choices,
+            accent,
+            layout.choice_width,
+            layout.row_height,
+            layout.scale,
+        );
     });
     selected
 }

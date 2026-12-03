@@ -1,11 +1,13 @@
 use crate::app::{ControlGesture, EqEditingMode, Flow8App};
 use crate::i18n::{
-    Language, display_name, localized_status_message, native_stage_text, session_state_text,
-    setting_switch_text,
+    Language, UNKNOWN_VALUE, display_name, localized_status_message, native_stage_text,
+    session_state_text, setting_switch_text,
 };
-use crate::metrics::{SETTINGS_CONTENT_MAX_WIDTH, SettingsGridLayout, UI_SCALE_MAX, UI_SCALE_MIN};
-use crate::theme::{card, card_frame, palette, section_heading};
-use crate::widgets::{committed_text, setting_button_sized};
+use crate::metrics::{
+    SETTINGS_CONTENT_MAX_WIDTH, SettingsGridLayout, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP,
+};
+use crate::theme::{add_enabled_ui_once, card, card_frame, palette, section_heading};
+use crate::widgets::{committed_text, segmented_choice, setting_button_sized};
 use eframe::egui::containers::frame::Prepared;
 use eframe::egui::{self, Align, Layout, Vec2};
 use flow8_core::{KnownSetting, SemanticCommand};
@@ -117,70 +119,124 @@ impl Flow8App {
     fn application_preferences_section(&mut self, ui: &mut egui::Ui, grid: SettingsGridLayout) {
         let colors = palette(ui);
         section_heading(ui, self.language.tr("APPLICATION", "应用"), colors.blue);
-        settings_form_row(ui, grid, self.language.tr("Language", "语言"), |ui| {
-            if settings_button(
-                ui,
-                grid,
-                self.language == Language::English,
-                "English",
-                colors.blue,
-            )
-            .clicked()
-            {
-                self.language = Language::English;
-                self.message = localized_status_message(self.store.state.session, self.language);
-                ui.ctx().request_repaint();
-            }
-            if settings_button(
-                ui,
-                grid,
-                self.language == Language::Chinese,
-                "简体中文",
-                colors.blue,
-            )
-            .clicked()
-            {
-                self.language = Language::Chinese;
-                self.message = localized_status_message(self.store.state.session, self.language);
-                ui.ctx().request_repaint();
-            }
-        });
-        settings_form_row(ui, grid, self.language.tr("Appearance", "外观"), |ui| {
-            for (theme, label) in [
-                (egui::Theme::Dark, self.language.tr("Dark", "深色")),
-                (egui::Theme::Light, self.language.tr("Light", "亮色")),
-            ] {
-                if settings_button(
+        let language = self.language;
+        let language_selection =
+            settings_form_row(ui, grid, language.tr("Language", "语言"), |ui| {
+                settings_choice(
                     ui,
                     grid,
-                    self.preferences.theme == theme,
-                    label,
+                    Some(language),
+                    [
+                        (Language::English, "English"),
+                        (Language::Chinese, "简体中文"),
+                    ],
                     colors.blue,
                 )
-                .clicked()
-                {
-                    self.preferences.theme = theme;
-                    ui.ctx().set_theme(theme);
-                    ui.ctx().request_repaint();
-                }
-            }
-        });
+            });
+        let theme_selection =
+            settings_form_row(ui, grid, language.tr("Appearance", "外观"), |ui| {
+                settings_choice(
+                    ui,
+                    grid,
+                    Some(self.preferences.theme),
+                    [
+                        (egui::Theme::Dark, language.tr("Dark", "深色")),
+                        (egui::Theme::Light, language.tr("Light", "亮色")),
+                    ],
+                    colors.blue,
+                )
+            });
+        if let Some(selected) = language_selection {
+            self.language = selected;
+            self.message = localized_status_message(self.store.state.session, selected);
+            ui.ctx().request_repaint();
+        }
+        if let Some(theme) = theme_selection {
+            self.preferences.theme = theme;
+            ui.ctx().set_theme(theme);
+            ui.ctx().request_repaint();
+        }
         settings_form_row(
             ui,
             grid,
             self.language.tr("UI Scale", "界面缩放"),
             |ui| {
-                let response = ui.add(
-                    egui::Slider::new(&mut self.preferences.ui_scale, UI_SCALE_MIN..=UI_SCALE_MAX)
-                        .step_by(0.05)
-                        .custom_formatter(|value, _| format!("{:.0}%", value * 100.0))
-                        .show_value(true),
+                // Two halves of the rail, 75–100 % and 100–150 %, so 100 %
+                // sits in the middle and both directions read as equals. The
+                // left half holds five 5 % steps, the right half ten; the
+                // slider travels 0..1 and snaps to the nearest step.
+                let lower = ((1.0 - UI_SCALE_MIN) / UI_SCALE_STEP).round() as i32;
+                let upper = ((UI_SCALE_MAX - 1.0) / UI_SCALE_STEP).round() as i32;
+                let to_travel = |position: i32| {
+                    if position <= lower {
+                        position as f32 / (2 * lower) as f32
+                    } else {
+                        0.5 + (position - lower) as f32 / (2 * upper) as f32
+                    }
+                };
+                let to_position = |travel: f32| {
+                    let position = if travel <= 0.5 {
+                        (travel * 2.0 * lower as f32).round() as i32
+                    } else {
+                        lower + ((travel - 0.5) * 2.0 * upper as f32).round() as i32
+                    };
+                    position.clamp(0, lower + upper)
+                };
+                let to_scale = |position: i32| {
+                    if position <= lower {
+                        UI_SCALE_MIN + position as f32 * UI_SCALE_STEP
+                    } else {
+                        1.0 + (position - lower) as f32 * UI_SCALE_STEP
+                    }
+                };
+                let current = {
+                    let offset = ((self.preferences.ui_scale - 1.0) / UI_SCALE_STEP).round() as i32;
+                    if offset < 0 {
+                        (-offset).clamp(0, lower)
+                    } else {
+                        (lower + offset).clamp(lower, lower + upper)
+                    }
+                };
+                let mut travel = to_travel(current);
+                // The rail leaves room for the readout to its right.
+                let readout = ui
+                    .painter()
+                    .layout_no_wrap(
+                        "150%".to_owned(),
+                        egui::FontId::proportional(self.metrics.body_font),
+                        colors.text,
+                    )
+                    .size()
+                    .x;
+                ui.spacing_mut().slider_width =
+                    (ui.available_width() - readout - ui.spacing().item_spacing.x).max(80.0);
+                let slider = ui.add(
+                    egui::Slider::new(&mut travel, 0.0..=1.0)
+                        .clamping(egui::SliderClamping::Always)
+                        .show_value(false),
                 );
-                if response.changed() {
+                let position = if slider.double_clicked() {
+                    lower
+                } else {
+                    to_position(travel)
+                };
+                let scale = to_scale(position);
+                if scale != self.preferences.ui_scale {
+                    self.preferences.ui_scale = scale;
                     ui.ctx().request_repaint();
                 }
+                // The value is a readout, not another control: plain text.
+                ui.label(
+                    egui::RichText::new(format!("{}%", (scale * 100.0).round() as i32))
+                        .color(colors.text),
+                )
+                .on_hover_text(self.language.tr(
+                    "Double-click the slider to return to 100%",
+                    "双击滑块回到 100%",
+                ));
             },
         );
+        // Shown as the stored preference; these two are not editable yet.
         ui.scope(|ui| {
             settings_device_row(
                 ui,
@@ -188,18 +244,16 @@ impl Flow8App {
                 self.language.tr("Control Gesture", "控制手势"),
                 false,
                 |ui| {
-                    for (mode, label) in [
-                        (ControlGesture::Linear, self.language.tr("Linear", "线性")),
-                        (ControlGesture::Rotary, self.language.tr("Rotary", "旋转")),
-                    ] {
-                        let _ = settings_button(
-                            ui,
-                            grid,
-                            self.preferences.control_gesture == mode,
-                            label,
-                            colors.blue,
-                        );
-                    }
+                    settings_choice(
+                        ui,
+                        grid,
+                        Some(self.preferences.control_gesture),
+                        [
+                            (ControlGesture::Linear, self.language.tr("Linear", "线性")),
+                            (ControlGesture::Rotary, self.language.tr("Rotary", "旋转")),
+                        ],
+                        colors.blue,
+                    );
                 },
             );
             settings_device_row(
@@ -208,24 +262,22 @@ impl Flow8App {
                 self.language.tr("EQ Editing Mode", "EQ 编辑模式"),
                 false,
                 |ui| {
-                    for (mode, label) in [
-                        (
-                            EqEditingMode::Standard,
-                            self.language.tr("Standard", "标准"),
-                        ),
-                        (
-                            EqEditingMode::Parametric,
-                            self.language.tr("Parametric", "参数"),
-                        ),
-                    ] {
-                        let _ = settings_button(
-                            ui,
-                            grid,
-                            self.preferences.eq_editing_mode == mode,
-                            label,
-                            colors.blue,
-                        );
-                    }
+                    settings_choice(
+                        ui,
+                        grid,
+                        Some(self.preferences.eq_editing_mode),
+                        [
+                            (
+                                EqEditingMode::Standard,
+                                self.language.tr("Standard", "标准"),
+                            ),
+                            (
+                                EqEditingMode::Parametric,
+                                self.language.tr("Parametric", "参数"),
+                            ),
+                        ],
+                        colors.blue,
+                    );
                 },
             );
         });
@@ -268,50 +320,34 @@ impl Flow8App {
         grid: SettingsGridLayout,
     ) -> Prepared {
         let colors = palette(ui);
-        let grid = settings_labels(
-            ui,
-            grid,
-            &[
-                self.language.tr("Show Mute Buttons", "显示静音按钮"),
-                self.language.tr("Show Channel Icons", "显示通道图标"),
-                self.language
-                    .tr("Show Output Delay Indicator", "显示输出延迟指示"),
-            ],
-        );
         settings_card(ui, grid, |ui| {
             section_heading(
                 ui,
                 self.language.tr("MIXER DISPLAY", "混音器显示"),
                 colors.yellow,
             );
-            settings_form_row(
-                ui,
-                grid,
+            // Checkboxes sit before their text, the same way as the visible
+            // input toggles below, so every toggle in this card reads alike.
+            ui.checkbox(
+                &mut self.preferences.show_mute_buttons,
                 self.language.tr("Show Mute Buttons", "显示静音按钮"),
-                |ui| {
-                    ui.checkbox(&mut self.preferences.show_mute_buttons, "");
-                },
             );
-            settings_form_row(
-                ui,
-                grid,
+            ui.checkbox(
+                &mut self.preferences.show_channel_icons,
                 self.language.tr("Show Channel Icons", "显示通道图标"),
-                |ui| {
-                    ui.checkbox(&mut self.preferences.show_channel_icons, "");
-                },
             );
-            settings_form_row(
-                ui,
-                grid,
+            ui.checkbox(
+                &mut self.preferences.show_output_delay_indicator,
                 self.language
                     .tr("Show Output Delay Indicator", "显示输出延迟指示"),
-                |ui| {
-                    ui.checkbox(&mut self.preferences.show_output_delay_indicator, "");
-                },
             );
             ui.separator();
             ui.label(self.language.tr("Visible mixer inputs", "可见混音输入"));
             ui.horizontal_wrapped(|ui| {
+                // Twice the control gap between options, so the eye reads
+                // them as seven separate toggles; the row still fits the
+                // two-column card at the minimum two-column width.
+                ui.spacing_mut().item_spacing.x = 2.0 * grid.control_gap;
                 for input in InputId::ALL {
                     ui.checkbox(
                         &mut self.preferences.channel_visible[input.index()],
@@ -424,7 +460,7 @@ impl Flow8App {
                     device
                         .rssi
                         .map(|value| format!("{value} dBm"))
-                        .unwrap_or_else(|| "—".to_owned())
+                        .unwrap_or_else(|| UNKNOWN_VALUE.to_owned())
                 ));
             }
         })
@@ -518,18 +554,19 @@ fn settings_card(
     card
 }
 
-fn settings_form_row(
+fn settings_form_row<R>(
     ui: &mut egui::Ui,
     layout: SettingsGridLayout,
     label: &str,
-    add: impl FnOnce(&mut egui::Ui),
-) {
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     let row_width = layout.label_width + layout.control_width + layout.control_gap;
     if ui.available_width() < row_width {
         ui.vertical(|ui| {
             ui.label(label);
-            ui.horizontal_wrapped(add);
-        });
+            ui.horizontal_wrapped(add).inner
+        })
+        .inner
     } else {
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(
@@ -545,8 +582,10 @@ fn settings_form_row(
                 Vec2::new(layout.control_width, layout.row_height),
                 Layout::left_to_right(Align::Center),
                 add,
-            );
-        });
+            )
+            .inner
+        })
+        .inner
     }
 }
 
@@ -594,16 +633,11 @@ fn settings_toggle(
     labels: [&str; 2],
     accent: egui::Color32,
 ) -> Option<bool> {
-    let label = value.map_or("—", |value| labels[usize::from(value)]);
-    let clicked = ui
-        .scope(|ui| {
-            // A disconnected row is already disabled; avoid dimming it twice.
-            if value.is_none() && ui.is_enabled() {
-                ui.disable();
-            }
-            settings_button(ui, layout, value == Some(true), label, accent).clicked()
-        })
-        .inner;
+    let label = value.map_or(UNKNOWN_VALUE, |value| labels[usize::from(value)]);
+    let clicked = add_enabled_ui_once(ui, value.is_some(), |ui| {
+        settings_button(ui, layout, value == Some(true), label, accent).clicked()
+    })
+    .inner;
     clicked.then(|| value.map(|value| !value)).flatten()
 }
 
@@ -615,17 +649,16 @@ fn settings_choice<T: Copy + PartialEq, const N: usize>(
     accent: egui::Color32,
 ) -> Option<T> {
     let mut selected = None;
-    ui.scope(|ui| {
-        if value.is_none() && ui.is_enabled() {
-            ui.disable();
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (candidate, label) in choices {
-                if settings_button(ui, layout, value == Some(candidate), label, accent).clicked() {
-                    selected = Some(candidate);
-                }
-            }
-        });
+    add_enabled_ui_once(ui, value.is_some(), |ui| {
+        selected = segmented_choice(
+            ui,
+            value,
+            choices,
+            accent,
+            layout.choice_width,
+            layout.row_height,
+            layout.scale,
+        );
     });
     selected
 }

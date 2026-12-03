@@ -5,19 +5,21 @@ use crate::app::pages::snapshots::{
 };
 use crate::app::{Flow8App, Page, RoutingTab};
 use crate::fonts::configure_fonts;
-use crate::i18n::Language;
+use crate::i18n::{Language, UNKNOWN_VALUE, channel_number};
 use crate::metrics::{
-    CHANNEL_MAX_WIDTH, FADER_MIN_HEIGHT, INSPECTOR_MIN_WIDTH, LayoutMetrics, SnapshotGridLayout,
-    UI_SCALE_MAX, UI_SCALE_MIN, UiMetrics,
+    CHANNEL_MAX_WIDTH, FADER_MIN_HEIGHT, INSPECTOR_MIN_WIDTH, LayoutMetrics, STAGE_CARD_BODY,
+    STAGE_CARD_WIDTH, SnapshotGridLayout, UI_SCALE_MAX, UI_SCALE_MIN, UiMetrics,
+    stage_default_position,
 };
 use crate::theme::configure_style;
 use crate::widgets::{
     FADER_SCALE, FaderGesture, fader_level_text, fader_sized, fader_thumb_y, fader_value_at_y,
-    parse_route_level,
+    parse_route_level, segmented_choice,
 };
+use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, Layout, Pos2, Rect, Vec2};
 use flow8_core::{Flow8Store, SemanticCommand, SessionState};
-use flow8_model::{EvidenceStatus, InputId};
+use flow8_model::{EvidenceStatus, InputId, MixDestination};
 
 use crate::logging::flow8_ble_verbose_logging;
 
@@ -135,6 +137,10 @@ fn fader_scale_matches_physical_labels_and_thumb_positions() {
     assert_eq!(fader_level_text(0.0), "−∞");
     assert_eq!(fader_level_text(0.0001), "-89.5");
     assert_eq!(fader_level_text(1.0), "+10.0");
+    // The device's 0 dB wire code decodes to -0.04 dB: zero is never "-0.0".
+    assert_eq!(fader_level_text(0.75), "+0.0");
+    assert_eq!(fader_level_text(191.0 / 255.0), "+0.0");
+    assert_eq!(fader_level_text(190.0 / 255.0), "-0.2");
 }
 
 #[test]
@@ -599,6 +605,452 @@ fn all_pages_render_in_english_and_simplified_chinese() {
             }
         }
     }
+}
+
+#[test]
+fn stage_default_layout_spreads_with_the_canvas_and_stays_centered() {
+    let card = Vec2::new(200.0, 190.0 + 30.0);
+    let margin = 8.0;
+    // A wide canvas caps the gaps and centers the block instead of piling
+    // the cards up on the left.
+    let wide = Vec2::new(1920.0, 891.0);
+    let first = stage_default_position(0, wide, card, margin, 1.0);
+    let fourth = stage_default_position(3, wide, card, margin, 1.0);
+    let fifth = stage_default_position(4, wide, card, margin, 1.0);
+    assert_eq!(fourth.x - first.x, 3.0 * (card.x + 120.0));
+    assert!((first.x - (wide.x - fourth.x - card.x)).abs() <= 1.0);
+    assert_eq!(fifth.x, first.x);
+    assert_eq!(fifth.y - first.y, card.y + 80.0);
+    assert!(first.y >= margin && fifth.y + card.y <= wide.y - margin + 1.0);
+    // The minimum window shrinks the gaps toward their floor, never below.
+    // (Pixel snapping only applies inside a live context; allow a point.)
+    let small = Vec2::new(1040.0, 504.0);
+    let first = stage_default_position(0, small, card, margin, 1.0);
+    let fourth = stage_default_position(3, small, card, margin, 1.0);
+    let fifth = stage_default_position(4, small, card, margin, 1.0);
+    assert!((fourth.x - first.x - 3.0 * (card.x + 75.0)).abs() <= 3.0);
+    assert!(fourth.x + card.x <= small.x - margin + 1.0);
+    assert!((fifth.y - first.y - (card.y + 48.0)).abs() <= 1.0);
+    assert!(first.x >= margin && first.y >= margin);
+    // Scaled cards on a scaled canvas get the same treatment.
+    let scaled = Vec2::new(1440.0, 705.0);
+    let big = card * 1.2;
+    let first = stage_default_position(0, scaled, big, margin * 1.2, 1.2);
+    let fourth = stage_default_position(3, scaled, big, margin * 1.2, 1.2);
+    assert!((fourth.x - first.x - 3.0 * (big.x + 144.0)).abs() <= 3.0);
+}
+
+#[test]
+fn stage_layout_mode_renders_and_keeps_default_cards_inside_the_canvas() {
+    let context = egui::Context::default();
+    let mut app = Flow8App::from_context(&context);
+    for scale in [UI_SCALE_MIN, 1.0, UI_SCALE_MAX] {
+        let size = Vec2::new(1040.0, 700.0);
+        app.metrics = UiMetrics::calculate(size, 1.0, scale);
+        configure_style(&context, app.metrics);
+        app.page = Page::Stage;
+        app.stage_layout_mode = true;
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(raw, |ui| {
+            app.connection_bar(ui);
+            app.layer_bar(ui);
+            app.status_bar(ui);
+            app.stage_page(ui);
+        });
+        assert!(
+            !output.shapes.is_empty(),
+            "Layout mode rendered nothing at {scale}"
+        );
+        output.textures_delta.clear();
+        let card = Vec2::new(
+            (STAGE_CARD_WIDTH * scale).round_ui(),
+            (STAGE_CARD_BODY * scale).round_ui() + app.metrics.control_height,
+        );
+        let margin = (8.0 * scale).round_ui();
+        for (index, position) in app.stage_positions.iter().enumerate() {
+            // Clamping into the canvas only ever pulls a card toward the
+            // top-left corner.
+            assert!(
+                position.x >= margin && position.y >= margin,
+                "{scale}: {position:?}"
+            );
+            if index < 4 {
+                assert!(
+                    position.x + card.x <= size.x - margin + 1.0,
+                    "{scale}: {position:?}"
+                );
+            } else if scale <= 1.0 {
+                // Two rows fit this window up to 100%; above that the clamp
+                // may stack them, which Layout mode lets the user fix.
+                let above = app.stage_positions[index - 4];
+                assert!(
+                    position.y >= above.y + card.y,
+                    "{scale}: row 2 overlaps row 1"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn disconnected_pages_never_show_fabricated_values_or_stacked_dashes() {
+    let context = egui::Context::default();
+    let mut app = Flow8App::from_context(&context);
+    assert_ne!(app.store.state.session, SessionState::Ready);
+    let size = Vec2::new(1440.0, 920.0);
+    app.metrics = UiMetrics::calculate(size, 1.0, 1.0);
+    configure_style(&context, app.metrics);
+    let mut texts = Vec::new();
+    for page in [
+        Page::Mixer,
+        Page::Stage,
+        Page::Routing,
+        Page::Snapshots,
+        Page::Settings,
+    ] {
+        app.page = page;
+        let tabs: &[RoutingTab] = if page == Page::Routing {
+            &[RoutingTab::Routing, RoutingTab::Matrix]
+        } else {
+            &[RoutingTab::Routing]
+        };
+        for routing_tab in tabs {
+            app.routing_tab = *routing_tab;
+            for inspector_input in [true, false] {
+                for layout_mode in [false, true] {
+                    app.inspector_input = inspector_input;
+                    app.stage_layout_mode = layout_mode;
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    let mut output = context.run_ui(raw, |ui| {
+                        app.connection_bar(ui);
+                        app.layer_bar(ui);
+                        app.status_bar(ui);
+                        match page {
+                            Page::Mixer => app.mixer(ui),
+                            Page::Stage => app.stage_page(ui),
+                            Page::Routing => app.routing_page(ui),
+                            Page::Snapshots => app.snapshots_page(ui),
+                            Page::Settings => app.settings_page(ui),
+                        }
+                    });
+                    collect_texts(&output.shapes, &mut texts);
+                    output.textures_delta.clear();
+                }
+            }
+        }
+    }
+    // Every unknown value reads "—"; nothing is formatted from a default.
+    let fabricated = [
+        "−∞ dB",
+        " Hz",
+        " ms",
+        "+0.0 dB",
+        "0.00",
+        "PAN C",
+        "BAL C",
+        "· —",
+        "— ·",
+    ];
+    for text in &texts {
+        for needle in fabricated {
+            assert!(
+                !text.contains(needle),
+                "{needle:?} leaked into disconnected text {text:?}"
+            );
+        }
+    }
+    // The placeholder itself is in use, so the check is not vacuous.
+    assert!(texts.iter().any(|text| text.contains(UNKNOWN_VALUE)));
+}
+
+#[test]
+fn stage_and_matrix_do_not_repeat_a_name_that_equals_its_channel_number() {
+    let context = egui::Context::default();
+    let mut app = Flow8App::from_context(&context);
+    let size = Vec2::new(1920.0, 1080.0);
+    app.metrics = UiMetrics::calculate(size, 1.0, 1.0);
+    configure_style(&context, app.metrics);
+    app.store.state.session = SessionState::Ready;
+    app.channel_labels_requested = true;
+    app.meter_request_target = Some(MixDestination::Main);
+    for channel in &mut app.store.state.channels {
+        channel.name.observe(
+            channel_number(channel.id).to_owned(),
+            EvidenceStatus::VerifiedFromDevice,
+        );
+    }
+    let render = |app: &mut Flow8App| {
+        let mut texts = Vec::new();
+        for (page, tab) in [
+            (Page::Stage, RoutingTab::Routing),
+            (Page::Routing, RoutingTab::Matrix),
+        ] {
+            app.page = page;
+            app.routing_tab = tab;
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(raw, |ui| {
+                app.connection_bar(ui);
+                app.layer_bar(ui);
+                app.status_bar(ui);
+                match page {
+                    Page::Stage => app.stage_page(ui),
+                    _ => app.routing_page(ui),
+                }
+            });
+            collect_texts(&output.shapes, &mut texts);
+            output.textures_delta.clear();
+        }
+        assert!(app.store.queue.is_empty());
+        texts
+    };
+    let count = |texts: &[String], needle: &str| {
+        texts.iter().filter(|text| text.as_str() == needle).count()
+    };
+    // A name that is the channel number is stated once per page.
+    let texts = render(&mut app);
+    assert_eq!(count(&texts, "USB / BT"), 2, "{texts:?}");
+    assert_eq!(count(&texts, "CH 1"), 2, "{texts:?}");
+    // A real name leads and the number follows.
+    app.store.state.channels[InputId::UsbBluetooth.index()]
+        .name
+        .observe("Stream".into(), EvidenceStatus::VerifiedFromDevice);
+    app.store.state.channels[InputId::Input1.index()]
+        .name
+        .observe("Vocal".into(), EvidenceStatus::VerifiedFromDevice);
+    let texts = render(&mut app);
+    assert_eq!(count(&texts, "USB / BT · Stream"), 1, "{texts:?}");
+    assert_eq!(count(&texts, "CH 1 · Vocal"), 1, "{texts:?}");
+    assert_eq!(count(&texts, "CH 1"), 1, "{texts:?}");
+    assert!(
+        texts.iter().all(|text| !text.contains("· USB / BT")),
+        "{texts:?}"
+    );
+}
+
+fn collect_texts(shapes: &[egui::epaint::ClippedShape], out: &mut Vec<String>) {
+    for clipped in shapes {
+        collect_shape_texts(&clipped.shape, out);
+    }
+}
+
+fn collect_shape_texts(shape: &egui::Shape, out: &mut Vec<String>) {
+    match shape {
+        egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+        egui::Shape::Vec(inner) => inner.iter().for_each(|s| collect_shape_texts(s, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn connected_buttons_in_one_row_share_top_and_bottom_edges() {
+    let context = egui::Context::default();
+    let mut app = Flow8App::from_context(&context);
+    let size = Vec2::new(1920.0, 1080.0);
+    app.metrics = UiMetrics::calculate(size, 1.0, 1.0);
+    configure_style(&context, app.metrics);
+    app.store.state.session = SessionState::Ready;
+    app.channel_labels_requested = true;
+    app.meter_request_target = Some(MixDestination::Main);
+    for channel in &mut app.store.state.channels {
+        channel
+            .name
+            .observe("MIC".into(), EvidenceStatus::VerifiedFromDevice);
+    }
+    let mut rows_checked = 0;
+    for (page, tab) in [
+        (Page::Settings, RoutingTab::Routing),
+        (Page::Routing, RoutingTab::Routing),
+        (Page::Stage, RoutingTab::Routing),
+        (Page::Mixer, RoutingTab::Routing),
+    ] {
+        app.page = page;
+        app.routing_tab = tab;
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(raw, |ui| {
+            app.connection_bar(ui);
+            app.layer_bar(ui);
+            app.status_bar(ui);
+            match page {
+                Page::Settings => app.settings_page(ui),
+                Page::Routing => app.routing_page(ui),
+                Page::Stage => app.stage_page(ui),
+                _ => app.mixer(ui),
+            }
+        });
+        // Every painted button is a filled rect about one control tall (a
+        // regressed stock button would be three points taller and still be
+        // caught here). Buttons that share a row (overlapping y ranges,
+        // within one card's width) must share their edges exactly: a stock
+        // egui::Button is taller than the control height and let every
+        // button in a row nudge the next one down.
+        let mut rects: Vec<Rect> = Vec::new();
+        for clipped in &output.shapes {
+            if let egui::Shape::Rect(shape) = &clipped.shape {
+                let rect = shape.rect;
+                let height = rect.height();
+                if shape.fill != egui::Color32::TRANSPARENT
+                    && shape.stroke.width <= 2.0
+                    && (app.metrics.control_height - 1.0..=app.metrics.control_height + 5.0)
+                        .contains(&height)
+                    && rect.width() >= 30.0
+                {
+                    rects.push(rect);
+                }
+            }
+        }
+        output.textures_delta.clear();
+        // A segment sits inside its trough; nested rects are not siblings.
+        let mut rects: Vec<Rect> = rects
+            .iter()
+            .copied()
+            .filter(|rect| {
+                !rects
+                    .iter()
+                    .any(|other| other != rect && other.contains_rect(*rect))
+            })
+            .collect();
+        rects.sort_by(|a, b| {
+            a.top()
+                .total_cmp(&b.top())
+                .then(a.left().total_cmp(&b.left()))
+        });
+        let mut row: Vec<Rect> = Vec::new();
+        for rect in rects {
+            // Same row: overlapping y ranges by at least half a button and
+            // within one card's width.
+            let same_row = |other: &Rect| {
+                let overlap = rect.bottom().min(other.bottom()) - rect.top().max(other.top());
+                overlap >= 0.5 * rect.height().min(other.height())
+                    && other.left() - rect.right() < 300.0
+                    && rect.left() - other.right() < 300.0
+            };
+            if row.iter().any(same_row) {
+                row.push(rect);
+                continue;
+            }
+            if !row.is_empty() {
+                rows_checked += 1;
+                for rect in &row {
+                    assert_eq!(rect.top(), row[0].top(), "{page:?} row {row:?}");
+                    assert_eq!(rect.bottom(), row[0].bottom(), "{page:?} row {row:?}");
+                }
+            }
+            row = vec![rect];
+        }
+        assert!(app.store.queue.is_empty());
+    }
+    assert!(rows_checked > 10, "only {rows_checked} rows checked");
+}
+
+#[test]
+fn stage_cards_keep_their_mute_and_solo_buttons_inside() {
+    let context = egui::Context::default();
+    let mut app = Flow8App::from_context(&context);
+    let size = Vec2::new(1920.0, 1080.0);
+    app.metrics = UiMetrics::calculate(size, 1.0, 1.0);
+    configure_style(&context, app.metrics);
+    app.store.state.session = SessionState::Ready;
+    app.channel_labels_requested = true;
+    app.meter_request_target = Some(MixDestination::Main);
+    app.page = Page::Stage;
+    let raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+        ..Default::default()
+    };
+    let mut output = context.run_ui(raw, |ui| {
+        app.connection_bar(ui);
+        app.layer_bar(ui);
+        app.status_bar(ui);
+        app.stage_page(ui);
+    });
+    let card_fill = [
+        egui::Color32::from_rgb(27, 30, 36),
+        egui::Color32::from_rgb(38, 36, 27),
+    ];
+    let button_fill = egui::Color32::from_rgb(37, 41, 48);
+    let mut cards = Vec::new();
+    let mut buttons = Vec::new();
+    for clipped in &output.shapes {
+        if let egui::Shape::Rect(shape) = &clipped.shape {
+            let rect = shape.rect;
+            if card_fill.contains(&shape.fill) && rect.width() > 150.0 {
+                cards.push(rect);
+            } else if shape.fill == button_fill
+                && rect.height() > 20.0
+                // The card's half-width button; the toolbar's Layout
+                // button shares the fill but is narrower.
+                && (80.0..=90.0).contains(&rect.width())
+            {
+                buttons.push(rect);
+            }
+        }
+    }
+    output.textures_delta.clear();
+    assert_eq!(cards.len(), 7, "{cards:?}");
+    assert_eq!(buttons.len(), 14, "{buttons:?}");
+    // Each card holds its own pair: MUTE left of SOLO on one row.
+    for card in &cards {
+        let inside: Vec<Rect> = buttons
+            .iter()
+            .copied()
+            .filter(|button| card.contains_rect(*button))
+            .collect();
+        assert_eq!(inside.len(), 2, "card {card:?} holds {inside:?}");
+        assert_eq!(inside[0].top(), inside[1].top());
+        assert!(inside[0].right() <= inside[1].left());
+    }
+}
+
+#[test]
+fn segmented_choices_keep_their_segments_inside_one_trough() {
+    let context = egui::Context::default();
+    let size = Vec2::new(1440.0, 920.0);
+    let metrics = UiMetrics::calculate(size, 1.0, 1.0);
+    configure_style(&context, metrics);
+    let mut rects = Vec::new();
+    let raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+        ..Default::default()
+    };
+    let mut output = context.run_ui(raw, |ui| {
+        let row = ui.horizontal_top(|ui| {
+            let picked = segmented_choice(
+                ui,
+                Some(1),
+                [(0, "MON"), (1, "USB 1/2"), (2, "USB 3/4")],
+                egui::Color32::BLUE,
+                108.0,
+                metrics.control_height,
+                1.0,
+            );
+            assert_eq!(picked, None);
+        });
+        rects.push(row.response.rect);
+    });
+    output.textures_delta.clear();
+    let row = rects[0];
+    assert!(
+        (row.height() - metrics.control_height).abs() <= 1.0,
+        "trough is {row:?}, control height {}",
+        metrics.control_height
+    );
+    // Three segments of 106 plus two gaps of two and the trough's rim.
+    assert!(
+        (row.width() - (3.0 * 106.0 + 2.0 * 2.0 + 2.0 * 3.0)).abs() <= 1.0,
+        "{row:?}"
+    );
 }
 
 #[test]

@@ -279,7 +279,10 @@ pub(crate) fn fader_level_text(value: f32) -> String {
     if value <= 0.0 {
         "−∞".into()
     } else {
-        format!("{:+.1}", normalized_to_display_db(value))
+        let db = normalized_to_display_db(value);
+        // The device's 0 dB code decodes to -0.04 dB; rounded for display
+        // that must read +0.0, never "-0.0".
+        format!("{:+.1}", if db > -0.05 { db.max(0.0) } else { db })
     }
 }
 

@@ -1,12 +1,12 @@
-use crate::i18n::{Language, display_name};
+use crate::i18n::{Language, UNKNOWN_VALUE, display_name};
 use crate::metrics::{
     STRIP_BUTTON_PADDING, STRIP_FRAME_INSET, STRIP_METER_MIN_WIDTH, STRIP_STATUS_HEIGHT, UiMetrics,
     strip_footer_height, strip_header_height,
 };
 use crate::theme::palette;
 use crate::widgets::{
-    badge, fader_level_text, fader_min_width, fader_sized, meter_widget_sized, pan_control,
-    pan_text, state_button_fitted,
+    badge, fader_level_text, fader_min_width, fader_sized, meter_widget_sized, name_button,
+    pan_control, pan_text, state_button_sized,
 };
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, Layout, Sense, Stroke, Vec2};
@@ -162,24 +162,14 @@ pub(crate) fn channel_strip(
                         .map(String::as_str)
                         .filter(|name| !name.is_empty())
                         .unwrap_or_else(|| display_name(channel.id, language));
-                    if ui
-                        .add_sized(
-                            [content_width, metrics.control_height],
-                            egui::Button::new(
-                                egui::RichText::new(name)
-                                    .size(metrics.body_font)
-                                    .strong()
-                                    .color(if selected && !ui.visuals().dark_mode {
-                                        ui.visuals().selection.stroke.color
-                                    } else {
-                                        colors.text
-                                    }),
-                            )
-                            .selected(selected)
-                            .truncate(),
-                        )
-                        .on_hover_text(name)
-                        .clicked()
+                    if name_button(
+                        ui,
+                        selected,
+                        name,
+                        Vec2::new(content_width, metrics.control_height),
+                    )
+                    .on_hover_text(name)
+                    .clicked()
                     {
                         action = Some(StripAction::Select);
                     }
@@ -206,7 +196,8 @@ pub(crate) fn channel_strip(
                         ),
                     );
                     ui.add_space(4.0);
-                    let mut pan = *channel.pan.effective().unwrap_or(&0.0);
+                    let pan_known = channel.pan.effective().copied();
+                    let mut pan = pan_known.unwrap_or(0.0);
                     let pan_response = pan_control(
                         ui,
                         &mut pan,
@@ -217,14 +208,19 @@ pub(crate) fn channel_strip(
                         action = Some(StripAction::Pan(pan));
                     }
                     ui.label(
-                        egui::RichText::new(pan_text(pan, channel.id.is_stereo()))
-                            .size(metrics.small_font)
-                            .color(colors.secondary),
+                        egui::RichText::new(
+                            pan_known
+                                .map(|_| pan_text(pan, channel.id.is_stereo()))
+                                .unwrap_or_else(|| UNKNOWN_VALUE.to_owned()),
+                        )
+                        .size(metrics.small_font)
+                        .color(colors.secondary),
                     );
                     ui.add_space(4.0);
                 });
                 let route_state = &channel.route_levels[destination.index()];
-                let mut route = *route_state.effective().unwrap_or(&0.0);
+                let route_known = route_state.effective().copied();
+                let mut route = route_known.unwrap_or(0.0);
                 ui.allocate_ui_with_layout(
                     Vec2::new(content_width, fader_height),
                     Layout::left_to_right(Align::Min),
@@ -264,9 +260,17 @@ pub(crate) fn channel_strip(
                         ui.add_sized(
                             [content_width, (metrics.body_font * 1.5).round_ui()],
                             egui::Label::new(
-                                egui::RichText::new(format!("{} dB", fader_level_text(route)))
-                                    .strong()
-                                    .color(colors.text),
+                                egui::RichText::new(
+                                    route_known
+                                        .map(|value| format!("{} dB", fader_level_text(value)))
+                                        .unwrap_or_else(|| UNKNOWN_VALUE.to_owned()),
+                                )
+                                .strong()
+                                .color(if route_known.is_some() {
+                                    colors.text
+                                } else {
+                                    colors.secondary
+                                }),
                             ),
                         );
                         ui.add_space(3.0);
@@ -283,7 +287,7 @@ pub(crate) fn channel_strip(
                             let size = Vec2::new(button_width, metrics.control_height);
                             if show_mute_buttons {
                                 let muted = *channel.muted.effective().unwrap_or(&false);
-                                if state_button_fitted(
+                                if state_button_sized(
                                     ui,
                                     muted,
                                     language.tr("MUTE", "静音"),
@@ -296,7 +300,7 @@ pub(crate) fn channel_strip(
                                 }
                             }
                             let soloed = *channel.soloed.effective().unwrap_or(&false);
-                            if state_button_fitted(
+                            if state_button_sized(
                                 ui,
                                 soloed,
                                 language.tr("SOLO", "独奏"),

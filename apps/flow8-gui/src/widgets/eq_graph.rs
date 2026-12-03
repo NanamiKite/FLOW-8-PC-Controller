@@ -1,3 +1,4 @@
+use crate::i18n::UNKNOWN_VALUE;
 use crate::metrics::UiMetrics;
 use crate::theme::palette;
 use crate::widgets::{accessible_slider_input, accessible_slider_node};
@@ -33,6 +34,13 @@ pub(crate) fn eq_gain_graph(
         rect.center().y,
         Stroke::new(1.0, colors.border),
     );
+    // With no reported gains the line is a placeholder, not an active curve.
+    let known = channel
+        .eq
+        .bands
+        .iter()
+        .all(|band| band.gain_db.effective().is_some());
+    let accent = graph_accent(ui, colors.yellow, known);
     let mut points = Vec::new();
     let mut edit = None;
     for (index, band) in channel.eq.bands.iter().enumerate() {
@@ -81,11 +89,11 @@ pub(crate) fn eq_gain_graph(
             ui,
             Pos2::new(x, y),
             metrics,
-            response.hovered() || response.has_focus(),
-            colors.yellow,
+            known && (response.hovered() || response.has_focus()),
+            accent,
         );
     }
-    draw_eq_line(ui, points, colors.yellow);
+    draw_eq_line(ui, points, accent);
     edit
 }
 
@@ -221,7 +229,12 @@ pub(crate) fn output_eq_graph(
         })
         .collect();
     // This is a band-gain line, not an invented DSP frequency response.
-    draw_eq_line(ui, points.clone(), colors.blue);
+    let known = eq
+        .bands
+        .iter()
+        .all(|band| band.gain_db.effective().is_some());
+    let accent = graph_accent(ui, colors.blue, known);
+    draw_eq_line(ui, points.clone(), accent);
     let mut edit = None;
     for (index, (point, band)) in points.iter().zip(&eq.bands).enumerate() {
         let frequency = band.frequency_hz.effective().copied();
@@ -229,7 +242,7 @@ pub(crate) fn output_eq_graph(
         let frequency_text = match frequency {
             Some(hz) if hz >= 1000.0 => format!("{}k", hz / 1000.0),
             Some(hz) => format!("{hz:.0}"),
-            None => "—".to_owned(),
+            None => UNKNOWN_VALUE.to_owned(),
         };
         ui.painter()
             .vline(point.x, plot.y_range(), Stroke::new(1.0, colors.border));
@@ -264,20 +277,33 @@ pub(crate) fn output_eq_graph(
                 "{} Hz · {gain:+.1} dB",
                 frequency
                     .map(|hz| format!("{hz:.0}"))
-                    .unwrap_or_else(|| "—".into())
+                    .unwrap_or_else(|| UNKNOWN_VALUE.into())
             ));
         draw_eq_point(
             ui,
             *point,
             metrics,
-            response.hovered() || response.dragged(),
-            colors.blue,
+            known && (response.hovered() || response.dragged()),
+            accent,
         );
         if let Some(next) = eq_band_control(ui, &response, index, gain, editable, plot.height()) {
             edit = Some((index, next));
         }
     }
     edit
+}
+
+/// Line and node color of a gain graph. Until the device reports the band
+/// gains the drawing is a placeholder, so the accent is dimmed to match the
+/// disabled controls around it rather than reading as an active curve.
+fn graph_accent(ui: &egui::Ui, accent: Color32, known: bool) -> Color32 {
+    if known {
+        accent
+    } else if ui.visuals().dark_mode {
+        accent.gamma_multiply(0.4)
+    } else {
+        accent.gamma_multiply(0.55)
+    }
 }
 
 fn draw_eq_point(

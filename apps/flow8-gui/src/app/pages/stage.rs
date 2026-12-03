@@ -1,10 +1,16 @@
 use crate::app::Flow8App;
-use crate::i18n::{destination_name, display_name};
-use crate::metrics::{STATE_BUTTON_MIN_WIDTH, TAB_BUTTON_MIN_WIDTH};
+use crate::i18n::{UNKNOWN_VALUE, channel_number, destination_name, display_name};
+use crate::metrics::{
+    STAGE_CARD_BODY, STAGE_CARD_WIDTH, STAGE_GRID_STEP, STAGE_KNOB_CENTER_Y, STAGE_KNOB_RADIUS,
+    STAGE_SUBTITLE_STEP, STAGE_TITLE_Y, STATE_BUTTON_MIN_WIDTH, TAB_BUTTON_MIN_WIDTH,
+    stage_default_position,
+};
 use crate::theme::palette;
 use crate::widgets::{
-    accessible_slider_input, accessible_slider_node, fader_level_text, state_button_sized,
+    accessible_slider_input, accessible_slider_node, fader_level_text, state_button_at,
+    state_button_sized,
 };
+use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Stroke, StrokeKind, Vec2};
 use flow8_core::{ChannelStateTarget, SemanticCommand};
 use flow8_model::{InputId, MixDestination};
@@ -22,21 +28,51 @@ impl Flow8App {
 
     fn stage_canvas(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
+        let scale = self.metrics.ui_scale;
         let (canvas, _) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), ui.available_height().max(460.0)),
             Sense::hover(),
         );
         ui.painter().rect_filled(canvas, 8.0, colors.stage_surface);
+        if self.stage_layout_mode {
+            // Dragging stays free; the edge and dots are only a reference for
+            // eyeing cards up against each other.
+            ui.painter().rect_stroke(
+                canvas,
+                8.0,
+                Stroke::new(1.0, colors.border),
+                StrokeKind::Inside,
+            );
+            paint_dot_grid(
+                ui.painter(),
+                canvas,
+                (STAGE_GRID_STEP * scale).round_ui(),
+                colors.stage_grid,
+            );
+        }
         for id in InputId::ALL {
             let index = id.index();
             // Reserve the actual themed button height, rather than letting a
-            // standard-height button overflow a 23-point slot at the bottom.
+            // standard-height button overflow the bottom slot.
             let button_height = self.metrics.control_height;
-            let size = Vec2::new(170.0, 155.0 + button_height);
-            let max_x = (canvas.width() - size.x - 8.0).max(0.0);
-            let max_y = (canvas.height() - size.y - 8.0).max(0.0);
-            self.stage_positions[index].x = self.stage_positions[index].x.clamp(8.0, max_x);
-            self.stage_positions[index].y = self.stage_positions[index].y.clamp(8.0, max_y);
+            let size = Vec2::new(
+                (STAGE_CARD_WIDTH * scale).round_ui(),
+                (STAGE_CARD_BODY * scale).round_ui() + button_height,
+            );
+            let margin = (8.0 * scale).round_ui();
+            let max_x = (canvas.width() - size.x - margin).max(0.0);
+            let max_y = (canvas.height() - size.y - margin).max(0.0);
+            // Until the first card is moved, the block spreads with the canvas
+            // and sits centered; Layout mode clamps it when the window is small.
+            let position = if self.stage_positions_custom {
+                self.stage_positions[index]
+            } else {
+                stage_default_position(index, canvas.size(), size, margin, scale)
+            };
+            self.stage_positions[index] = Vec2::new(
+                position.x.clamp(margin, max_x),
+                position.y.clamp(margin, max_y),
+            );
             let rect = Rect::from_min_size(canvas.min + self.stage_positions[index], size);
             let response = ui.interact(
                 rect,
@@ -64,6 +100,7 @@ impl Flow8App {
                     )
                 });
                 if response.dragged() {
+                    self.stage_positions_custom = true;
                     self.stage_positions[index] += ui.input(|input| input.pointer.delta());
                 }
                 if response.has_focus() && ui.is_enabled() {
@@ -88,6 +125,7 @@ impl Flow8App {
                     });
                     self.stage_positions[index] += delta;
                     if delta != Vec2::ZERO {
+                        self.stage_positions_custom = true;
                         ui.ctx().request_repaint();
                     }
                 }
@@ -152,6 +190,12 @@ impl Flow8App {
                 }
             }
             let channel = self.store.state.channels[index].clone();
+            let name = channel
+                .name
+                .effective()
+                .map(String::as_str)
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| display_name(id, self.language));
             let route = channel.route_levels[self.store.state.selected_destination.index()]
                 .effective()
                 .copied();
@@ -185,37 +229,60 @@ impl Flow8App {
                 ),
                 StrokeKind::Inside,
             );
+            let inset = (12.0 * scale).round_ui();
+            let title_y = (STAGE_TITLE_Y * scale).round_ui();
+            // The synced channel name leads; the channel number underneath
+            // keeps the card identifiable when names are reused. A name that
+            // already is the number (USB / BT) is not repeated.
             ui.painter().text(
-                rect.center_top() + Vec2::new(0.0, 18.0),
+                rect.center_top() + Vec2::new(0.0, title_y),
                 egui::Align2::CENTER_CENTER,
-                display_name(id, self.language),
+                name,
                 FontId::proportional(self.metrics.body_font),
                 colors.text,
             );
-            let center = rect.center_top() + Vec2::new(0.0, 87.0);
-            ui.painter()
-                .circle_stroke(center, 39.0, Stroke::new(7.0, colors.stage_ring));
+            let number = channel_number(id);
+            if number != name {
+                ui.painter().text(
+                    rect.center_top()
+                        + Vec2::new(0.0, title_y + (STAGE_SUBTITLE_STEP * scale).round_ui()),
+                    egui::Align2::CENTER_CENTER,
+                    number,
+                    FontId::proportional(self.metrics.small_font),
+                    colors.secondary,
+                );
+            }
+            // Below the title and channel line, with a little air.
+            let center =
+                rect.center_top() + Vec2::new(0.0, (STAGE_KNOB_CENTER_Y * scale).round_ui());
+            let knob_radius = STAGE_KNOB_RADIUS * scale;
+            ui.painter().circle_stroke(
+                center,
+                knob_radius,
+                Stroke::new(8.0 * scale, colors.stage_ring),
+            );
             let filled = (route.unwrap_or(0.0) * 24.0).round() as usize;
             for segment in 0..filled {
                 let angle = std::f32::consts::PI * (0.75 + segment as f32 / 18.0);
-                let a = center + Vec2::angled(angle) * 35.0;
-                let b = center + Vec2::angled(angle) * 42.0;
+                let a = center + Vec2::angled(angle) * (knob_radius - 4.0 * scale);
+                let b = center + Vec2::angled(angle) * (knob_radius + 4.0 * scale);
                 ui.painter()
-                    .line_segment([a, b], Stroke::new(3.0, colors.yellow));
+                    .line_segment([a, b], Stroke::new(3.0 * scale, colors.yellow));
             }
             ui.painter().text(
                 center,
                 egui::Align2::CENTER_CENTER,
                 route
                     .map(fader_level_text)
-                    .unwrap_or_else(|| "—".to_owned()),
-                FontId::proportional(self.metrics.body_font),
+                    .unwrap_or_else(|| UNKNOWN_VALUE.to_owned()),
+                FontId::proportional(self.metrics.title_font()),
                 colors.text,
             );
-            let meter_width = ((meter + 60.0) / 70.0).clamp(0.0, 1.0) * (rect.width() - 24.0);
+            let meter_width =
+                ((meter + 60.0) / 70.0).clamp(0.0, 1.0) * (rect.width() - 2.0 * inset);
             let meter_rect = Rect::from_min_size(
-                rect.left_bottom() + Vec2::new(12.0, -button_height - 18.0),
-                Vec2::new(meter_width, 5.0),
+                rect.left_bottom() + Vec2::new(inset, -button_height - title_y),
+                Vec2::new(meter_width, (5.0 * scale).round_ui().max(3.0)),
             );
             ui.painter().rect_filled(
                 meter_rect,
@@ -226,26 +293,26 @@ impl Flow8App {
                     colors.green
                 },
             );
-            let button_width = (rect.width() - 24.0 - 8.0) / 2.0;
+            let button_gap = (8.0 * scale).round_ui();
+            let button_width = (rect.width() - 2.0 * inset - button_gap) / 2.0;
+            let button_offset = Vec2::new(0.0, -button_height - button_gap);
             let mute_rect = Rect::from_min_size(
-                rect.left_bottom() + Vec2::new(12.0, -button_height - 8.0),
+                rect.left_bottom() + button_offset + Vec2::new(inset, 0.0),
                 Vec2::new(button_width, button_height),
             );
             let solo_rect = Rect::from_min_size(
-                rect.right_bottom() + Vec2::new(-12.0 - button_width, -button_height - 8.0),
+                rect.right_bottom() + button_offset + Vec2::new(-inset - button_width, 0.0),
                 Vec2::new(button_width, button_height),
             );
             let muted = channel.muted.effective().copied().unwrap_or(false);
-            if ui
-                .put(
-                    mute_rect,
-                    egui::Button::new(self.language.tr("MUTE", "静音")).fill(if muted {
-                        colors.red
-                    } else {
-                        colors.surface
-                    }),
-                )
-                .clicked()
+            if state_button_at(
+                ui,
+                muted,
+                self.language.tr("MUTE", "静音"),
+                colors.red,
+                mute_rect,
+            )
+            .clicked()
             {
                 self.dispatch(SemanticCommand::SetMute {
                     input: id,
@@ -253,16 +320,14 @@ impl Flow8App {
                 });
             }
             let soloed = channel.soloed.effective().copied().unwrap_or(false);
-            if ui
-                .put(
-                    solo_rect,
-                    egui::Button::new(self.language.tr("SOLO", "独奏")).fill(if soloed {
-                        colors.yellow
-                    } else {
-                        colors.surface
-                    }),
-                )
-                .clicked()
+            if state_button_at(
+                ui,
+                soloed,
+                self.language.tr("SOLO", "独奏"),
+                colors.yellow,
+                solo_rect,
+            )
+            .clicked()
             {
                 self.dispatch(SemanticCommand::SetSolo {
                     input: id,
@@ -297,17 +362,37 @@ impl Flow8App {
         let height = self.metrics.control_height;
         let bus_group_width = MixDestination::ALL.len() as f32 * bus_width
             + (MixDestination::ALL.len() - 1) as f32 * gap;
-        // Keep each control group together when the toolbar wraps. The margin
-        // aligns the header with the initial stage cards, not the window edge.
+        let heading = self.language.tr("Stage View", "舞台视图");
+        let heading_width = ui
+            .painter()
+            .layout_no_wrap(
+                heading.to_owned(),
+                FontId::proportional(self.metrics.heading_font),
+                colors.text,
+            )
+            .size()
+            .x
+            .ceil();
+        // Every part of the toolbar sits in a slot exactly `height` tall:
+        // heading, mode switch, rule, bus tabs and the tempo readout share
+        // one top and bottom edge. The wrapping container is only the
+        // fallback for a window too narrow to hold them in one row. The
+        // margin insets the toolbar from the canvas edge like the mixer
+        // header.
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(34, 0))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0 * gap;
-                    ui.heading(
-                        egui::RichText::new(self.language.tr("Stage View", "舞台视图"))
-                            .color(colors.text),
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(heading_width, height),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.heading(egui::RichText::new(heading).color(colors.text));
+                        },
                     );
+                    // Tighter around the rule than between the other groups.
+                    ui.spacing_mut().item_spacing.x = gap;
                     ui.allocate_ui_with_layout(
                         Vec2::new(2.0 * mode_width + gap, height),
                         Layout::left_to_right(Align::Center),
@@ -331,6 +416,19 @@ impl Flow8App {
                             }
                         },
                     );
+                    // A stock separator would take the whole page height in a
+                    // wrapping row; draw the rule into a row-height slot, on
+                    // the row's midline.
+                    let (rule, _) = ui.allocate_exact_size(Vec2::new(1.0, height), Sense::hover());
+                    let rule_half = (height * 0.3).round_ui();
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(rule.center().x, rule.center().y - rule_half),
+                            egui::pos2(rule.center().x, rule.center().y + rule_half),
+                        ],
+                        Stroke::new(1.0, colors.border),
+                    );
+                    ui.spacing_mut().item_spacing.x = 2.0 * gap;
                     ui.allocate_ui_with_layout(
                         Vec2::new(bus_group_width, height),
                         Layout::left_to_right(Align::Center),
@@ -346,11 +444,38 @@ impl Flow8App {
                         .effective()
                         .map(|tempo| format!("{tempo:.0} BPM"))
                         .unwrap_or_else(|| "— BPM".to_owned());
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(tempo).color(colors.secondary))
-                            .extend(),
-                    );
+                    // Right-aligned like a status readout, captioned so the
+                    // number is not mistaken for a mix bus value. The child
+                    // takes what is left of the row, so it is `height` tall
+                    // like the slots before it.
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        ui.label(egui::RichText::new(tempo).color(colors.text));
+                        ui.label(
+                            egui::RichText::new(self.language.tr("Tempo", "速度"))
+                                .color(colors.secondary),
+                        );
+                    });
                 });
             });
+    }
+}
+
+/// Reference dots every `step` points over the Layout-mode canvas, kept clear
+/// of the rounded corners.
+fn paint_dot_grid(painter: &egui::Painter, canvas: Rect, step: f32, color: egui::Color32) {
+    let step = step.max(8.0);
+    let mut x = canvas.left() + step;
+    while x < canvas.right() - step * 0.5 {
+        let mut y = canvas.top() + step;
+        while y < canvas.bottom() - step * 0.5 {
+            painter.rect_filled(
+                Rect::from_min_size(egui::pos2(x.round_ui(), y.round_ui()), Vec2::splat(2.0)),
+                1.0,
+                color,
+            );
+            y += step;
+        }
+        x += step;
     }
 }

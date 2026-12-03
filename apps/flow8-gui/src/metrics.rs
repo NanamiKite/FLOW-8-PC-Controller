@@ -6,6 +6,8 @@ use crate::i18n::Language;
 
 pub(super) const UI_SCALE_MIN: f32 = 0.75;
 pub(super) const UI_SCALE_MAX: f32 = 1.50;
+/// Step of the UI Scale slider; 100 % lands on a step in both halves.
+pub(super) const UI_SCALE_STEP: f32 = 0.05;
 
 pub(super) const SETTINGS_CONTENT_MAX_WIDTH: f32 = 1400.0;
 pub(super) const ROUTING_CONTENT_MAX_WIDTH: f32 = 1440.0;
@@ -40,6 +42,59 @@ pub(super) const MIXER_SCROLL_BAR_WIDTH: f32 = 10.0;
 pub(super) const MIXER_SCROLL_BAR_ALLOCATED: f32 = MIXER_SCROLL_BAR_WIDTH + 4.0;
 /// Draggable length the Details sliders keep even at the minimum panel width.
 pub(super) const PARAMETER_SLIDER_MIN_WIDTH: f32 = 95.0;
+
+// Stage card geometry, in logical points at 100% scale. The MUTE / SOLO row
+// adds the themed control height below the card body.
+pub(super) const STAGE_CARD_WIDTH: f32 = 200.0;
+pub(super) const STAGE_CARD_BODY: f32 = 190.0;
+pub(super) const STAGE_KNOB_RADIUS: f32 = 46.0;
+/// Centers of the card title, the channel number under it, and the knob, from
+/// the card top. The knob sits clear of the number's baseline by a visible
+/// gap rather than touching its tick marks.
+pub(super) const STAGE_TITLE_Y: f32 = 18.0;
+pub(super) const STAGE_SUBTITLE_STEP: f32 = 13.0;
+pub(super) const STAGE_KNOB_CENTER_Y: f32 = 104.0;
+/// Pitch of the reference dot grid drawn on the Layout-mode canvas.
+pub(super) const STAGE_GRID_STEP: f32 = 24.0;
+/// Default card gaps: what a tight canvas still keeps between cards, and the
+/// most a wide one spreads them before the block is centered instead.
+pub(super) const STAGE_MIN_GAP: f32 = 40.0;
+pub(super) const STAGE_MAX_GAP_X: f32 = 120.0;
+pub(super) const STAGE_MAX_GAP_Y: f32 = 80.0;
+const STAGE_COLUMNS: f32 = 4.0;
+const STAGE_ROWS: f32 = 2.0;
+
+/// Default position of stage card `index` before the user moves anything:
+/// four columns and two rows with canvas-sized gaps, the whole block centered.
+/// A canvas too small for the cards falls back to the minimum gaps; the
+/// caller clamps the result into the canvas.
+pub(super) fn stage_default_position(
+    index: usize,
+    canvas: Vec2,
+    card: Vec2,
+    margin: f32,
+    scale: f32,
+) -> Vec2 {
+    let min_gap = (STAGE_MIN_GAP * scale).round_ui();
+    let gap = Vec2::new(
+        ((canvas.x - 2.0 * margin - STAGE_COLUMNS * card.x) / (STAGE_COLUMNS - 1.0))
+            .clamp(min_gap, (STAGE_MAX_GAP_X * scale).round_ui())
+            .round_ui(),
+        ((canvas.y - 2.0 * margin - STAGE_ROWS * card.y) / (STAGE_ROWS - 1.0))
+            .clamp(min_gap, (STAGE_MAX_GAP_Y * scale).round_ui())
+            .round_ui(),
+    );
+    let block = Vec2::new(
+        STAGE_COLUMNS * card.x + (STAGE_COLUMNS - 1.0) * gap.x,
+        STAGE_ROWS * card.y + (STAGE_ROWS - 1.0) * gap.y,
+    );
+    let origin = Vec2::new(
+        ((canvas.x - block.x) / 2.0).max(margin),
+        ((canvas.y - block.y) / 2.0).max(margin),
+    );
+    let (column, row) = ((index % 4) as f32, (index / 4) as f32);
+    origin + Vec2::new(column * (card.x + gap.x), row * (card.y + gap.y))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct UiMetrics {
@@ -304,7 +359,9 @@ impl SettingsGridLayout {
             choice_width,
             row_height: metrics.control_height,
             control_gap,
-            row_gap: (5.0 * metrics.ui_scale).round_ui(),
+            // Room between form rows, so two stacked highlighted controls
+            // (English over Dark) never read as one block.
+            row_gap: (12.0 * metrics.ui_scale).round_ui(),
             gap,
             scale: metrics.ui_scale,
         }

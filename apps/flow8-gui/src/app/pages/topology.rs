@@ -1,6 +1,7 @@
 use crate::app::Flow8App;
 use crate::i18n::{
-    channel_number, destination_name, display_name, headphone_source_text, tap_point_text,
+    UNKNOWN_VALUE, channel_number, destination_name, display_name, headphone_source_text,
+    join_known, tap_point_text,
 };
 use crate::theme::{card_frame, palette, section_heading, topology_bus_color};
 use crate::widgets::fader_level_text;
@@ -125,10 +126,12 @@ impl Flow8App {
                         4.0 * self.metrics.ui_scale,
                     ))
                     .show(ui, |ui| {
-                        ui.add_sized(
-                            [input_width, row_height],
-                            egui::Label::new(self.language.tr("INPUT", "输入通道")),
-                        );
+                        // The INPUT column is a row header: left-aligned like
+                        // the channel titles under it, not centered like the
+                        // bus columns.
+                        left_cell(ui, [input_width, row_height], |ui| {
+                            ui.label(self.language.tr("INPUT", "输入通道"));
+                        });
                         for destination in MixDestination::ALL {
                             ui.add_sized(
                                 [bus_width, row_height],
@@ -169,13 +172,22 @@ impl Flow8App {
                                 .map(String::as_str)
                                 .filter(|name| !name.is_empty())
                                 .unwrap_or_else(|| display_name(channel.id, self.language));
-                            let title = format!("{source} · {name}");
-                            ui.add_sized(
-                                [input_width, row_height],
-                                egui::Label::new(egui::RichText::new(&title).color(colors.text))
+                            // A label that already is the channel number
+                            // (USB / BT) is not repeated after it.
+                            let title = if source == name {
+                                source.to_owned()
+                            } else {
+                                format!("{source} · {name}")
+                            };
+                            left_cell(ui, [input_width, row_height], |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(&title).color(colors.text),
+                                    )
                                     .truncate(),
-                            )
-                            .on_hover_text(title);
+                                )
+                                .on_hover_text(title);
+                            });
                             for destination in MixDestination::ALL {
                                 let level = channel.route_levels[destination.index()]
                                     .effective()
@@ -186,7 +198,7 @@ impl Flow8App {
                                         topology_bus_color(ui, destination),
                                     ),
                                     Some(_) => ("−∞".to_owned(), colors.secondary),
-                                    None => ("—".to_owned(), colors.secondary),
+                                    None => (UNKNOWN_VALUE.to_owned(), colors.secondary),
                                 };
                                 ui.add_sized(
                                     [bus_width, row_height],
@@ -233,14 +245,15 @@ impl Flow8App {
                         .master_level
                         .effective()
                         .copied()
-                        .map(|value| format!("{} dB", fader_level_text(value)))
-                        .unwrap_or_else(|| "—".to_owned());
-                    let muted = bus.muted.effective().copied().unwrap_or(false);
-                    let status = if muted {
-                        format!("{sink} · {level} · {}", self.language.tr("Muted", "已静音"))
-                    } else {
-                        format!("{sink} · {level}")
-                    };
+                        .map(|value| format!("{} dB", fader_level_text(value)));
+                    let muted = bus.muted.effective().copied() == Some(true);
+                    // Parts the device has not reported drop out instead of
+                    // stacking "· —" onto the socket name.
+                    let status = join_known(vec![
+                        Some(sink.to_owned()),
+                        level,
+                        muted.then(|| self.language.tr("Muted", "已静音").to_owned()),
+                    ]);
                     ui.label(status);
                     ui.end_row();
                 }
@@ -274,7 +287,7 @@ impl Flow8App {
                     let text = if !destinations.is_empty() {
                         destinations.join(" · ")
                     } else if returns.iter().any(|(enabled, _)| enabled.is_none()) {
-                        "—".to_owned()
+                        UNKNOWN_VALUE.to_owned()
                     } else {
                         self.language.tr("No return", "未设置返回").to_owned()
                     };
@@ -300,17 +313,27 @@ impl Flow8App {
                     .source
                     .effective()
                     .copied()
-                    .map(|source| headphone_source_text(source, self.language))
-                    .unwrap_or("—");
+                    .map(|source| headphone_source_text(source, self.language).to_owned());
                 let tap = headphones
                     .tap_point
                     .effective()
                     .copied()
-                    .map(|tap| tap_point_text(tap, self.language))
-                    .unwrap_or("—");
-                ui.label(format!("{source} · {tap}"));
+                    .map(|tap| tap_point_text(tap, self.language).to_owned());
+                ui.label(join_known(vec![source, tap]));
                 ui.end_row();
             });
         card
     }
+}
+
+/// A left-aligned cell of the send matrix, one control row tall.
+fn left_cell(ui: &mut egui::Ui, size: [f32; 2], add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        Vec2::from(size),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_size(Vec2::from(size));
+            add(ui);
+        },
+    );
 }

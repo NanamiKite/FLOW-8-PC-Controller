@@ -1,6 +1,6 @@
-use crate::i18n::Language;
+use crate::i18n::{Language, UNKNOWN_VALUE};
 use crate::metrics::{GRID_VALUE_WIDTH, PARAMETER_VALUE_MIN_WIDTH};
-use crate::theme::palette;
+use crate::theme::{add_enabled_ui_once, palette};
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, Layout, Vec2};
 use flow8_model::{ParameterSpec, specs};
@@ -71,7 +71,17 @@ pub(crate) fn parameter_row(
     value: &mut f32,
     spec: ParameterSpec,
 ) -> ParameterRowResponse {
-    parameter_row_impl(ui, label, value, spec, true, None)
+    parameter_row_impl(ui, label, Some(value), spec, true, None)
+}
+
+/// A parameter the device has not reported yet: the same row, slider parked
+/// disabled at its default and the value reading "—".
+pub(crate) fn parameter_row_waiting(
+    ui: &mut egui::Ui,
+    label: &str,
+    spec: ParameterSpec,
+) -> ParameterRowResponse {
+    parameter_row_impl(ui, label, None, spec, true, None)
 }
 
 pub(crate) fn parameter_value_row(
@@ -82,7 +92,7 @@ pub(crate) fn parameter_value_row(
 ) -> ParameterRowResponse {
     // A wire-format bound is an encoding guard, not a useful physical slider
     // range. Numeric entry avoids advertising an uncalibrated sweep range.
-    parameter_row_impl(ui, label, value, spec, false, None)
+    parameter_row_impl(ui, label, Some(value), spec, false, None)
 }
 
 pub(crate) fn eq_gain_row(
@@ -94,7 +104,7 @@ pub(crate) fn eq_gain_row(
     parameter_row_impl(
         ui,
         label,
-        value,
+        Some(value),
         specs::EQ_GAIN,
         true,
         Some(language.tr("Double-click to reset gain to 0 dB", "双击将增益归零")),
@@ -110,7 +120,7 @@ pub(crate) fn parameter_slider_cell(
     enabled: bool,
 ) -> egui::Response {
     let format = ParameterFormat::new(spec);
-    ui.add_enabled_ui(enabled, |ui| {
+    add_enabled_ui_once(ui, enabled, |ui| {
         ui.add(
             format
                 .slider(egui::Slider::new(value, spec.min..=spec.max))
@@ -147,7 +157,7 @@ pub(crate) fn value_cell(
 ) -> egui::Response {
     let scale = ui.spacing().interact_size.y / 30.0;
     let width = GRID_VALUE_WIDTH * scale;
-    ui.add_enabled_ui(enabled, |ui| {
+    add_enabled_ui_once(ui, enabled, |ui| {
         ui.allocate_ui_with_layout(
             Vec2::new(width, ui.spacing().interact_size.y),
             Layout::right_to_left(Align::Center),
@@ -159,6 +169,19 @@ pub(crate) fn value_cell(
         )
         .inner
     })
+    .inner
+}
+
+/// The value slot of a grid row for a value the device has not reported yet:
+/// the same box, a dash in the quiet text color instead of a number.
+pub(crate) fn value_placeholder(ui: &mut egui::Ui) -> egui::Response {
+    let scale = ui.spacing().interact_size.y / 30.0;
+    let width = GRID_VALUE_WIDTH * scale;
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, ui.spacing().interact_size.y),
+        Layout::right_to_left(Align::Center),
+        |ui| ui.label(egui::RichText::new(UNKNOWN_VALUE).color(palette(ui).secondary)),
+    )
     .inner
 }
 
@@ -177,12 +200,17 @@ pub(crate) fn parameter_response(
 fn parameter_row_impl(
     ui: &mut egui::Ui,
     label: &str,
-    value: &mut f32,
+    value: Option<&mut f32>,
     spec: ParameterSpec,
     slider: bool,
     reset_hint: Option<&str>,
 ) -> ParameterRowResponse {
     let colors = palette(ui);
+    // An unknown value parks the disabled control at its default; nothing
+    // the user does to it counts as an edit.
+    let known = value.is_some();
+    let mut scratch = spec.default;
+    let value = value.unwrap_or(&mut scratch);
     let original = *value;
     let scale = ui.spacing().interact_size.y / 30.0;
     let stacked = ui.available_width() < 330.0 * scale;
@@ -211,29 +239,51 @@ fn parameter_row_impl(
                     let suffix = unit_suffix(spec);
                     let speed = spec.step.unwrap_or(0.1);
                     if slider {
-                        let mut response = ui.add(
-                            format
-                                .slider(
-                                    egui::Slider::new(value, spec.min..=spec.max)
-                                        .step_by(spec.step.unwrap_or(0.01) as f64)
-                                        .suffix(suffix),
+                        // Right-to-left: the value column goes down first so
+                        // the dash sits where the number would.
+                        if !known {
+                            value_dash(ui, value_width);
+                        }
+                        let mut response = if known {
+                            ui.add(
+                                format
+                                    .slider(
+                                        egui::Slider::new(value, spec.min..=spec.max)
+                                            .step_by(spec.step.unwrap_or(0.01) as f64)
+                                            .suffix(suffix),
+                                    )
+                                    .show_value(reset_hint.is_none()),
+                            )
+                        } else {
+                            add_enabled_ui_once(ui, false, |ui| {
+                                ui.add(
+                                    format
+                                        .slider(egui::Slider::new(value, spec.min..=spec.max))
+                                        .show_value(false),
                                 )
-                                .show_value(reset_hint.is_none()),
-                        );
+                            })
+                            .inner
+                        };
                         if let Some(hint) = reset_hint {
                             // Keep the value editor separate: double-clicking
                             // the rail resets gain without stealing text edits.
-                            if ui.is_enabled() && response.double_clicked() {
+                            if known && ui.is_enabled() && response.double_clicked() {
                                 *value = spec.default;
                                 response.mark_changed();
                             }
                             response = response.on_hover_text(hint);
-                            let value_response = ui.add(
-                                format
-                                    .value(egui::DragValue::new(value).range(spec.min..=spec.max))
-                                    .speed(speed)
-                                    .suffix(suffix),
-                            );
+                            let value_response = if known {
+                                ui.add(
+                                    format
+                                        .value(
+                                            egui::DragValue::new(value).range(spec.min..=spec.max),
+                                        )
+                                        .speed(speed)
+                                        .suffix(suffix),
+                                )
+                            } else {
+                                value_dash(ui, value_width)
+                            };
                             response = if value_response.gained_focus()
                                 || value_response.has_focus()
                                 || value_response.lost_focus()
@@ -244,13 +294,15 @@ fn parameter_row_impl(
                             };
                         }
                         response
-                    } else {
+                    } else if known {
                         ui.add(
                             format
                                 .value(egui::DragValue::new(value).range(spec.min..=spec.max))
                                 .speed(speed)
                                 .suffix(suffix),
                         )
+                    } else {
+                        value_dash(ui, value_width)
                     }
                 })
                 .inner
@@ -259,8 +311,18 @@ fn parameter_row_impl(
         })
         .inner;
     ParameterRowResponse {
-        user_changed: user_changed(ui, &response, value, original),
+        user_changed: known && user_changed(ui, &response, value, original),
     }
+}
+
+/// A dash occupying `width`, where a known value would show its number.
+fn value_dash(ui: &mut egui::Ui, width: f32) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, ui.spacing().interact_size.y),
+        Layout::right_to_left(Align::Center),
+        |ui| ui.label(egui::RichText::new(UNKNOWN_VALUE).color(palette(ui).secondary)),
+    )
+    .inner
 }
 
 /// egui may mark Slider::changed when merely snapping a received device value
@@ -321,7 +383,7 @@ pub(crate) fn committed_text(
     let response = ui.add(
         egui::TextEdit::singleline(&mut draft)
             .id(id)
-            .hint_text("—")
+            .hint_text(UNKNOWN_VALUE)
             .desired_width(ui.available_width())
             .min_size(Vec2::new(0.0, ui.spacing().interact_size.y))
             .vertical_align(Align::Center)

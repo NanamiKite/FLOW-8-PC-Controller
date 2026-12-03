@@ -1,8 +1,8 @@
 use crate::app::Flow8App;
-use crate::i18n::waiting_for_device_text;
+use crate::i18n::{UNKNOWN_VALUE, waiting_for_device_text};
 use crate::theme::{card, palette, section_heading};
 use crate::widgets::mute_button;
-use crate::widgets::{output_eq_graph, parameter_row, state_button};
+use crate::widgets::{output_eq_graph, parameter_row, parameter_row_waiting, state_button};
 use eframe::egui;
 use flow8_core::{ChannelStateTarget, KnownSetting, MuteTarget, SemanticCommand};
 use flow8_model::DELAY_TICKS_PER_MILLISECOND;
@@ -59,36 +59,31 @@ impl Flow8App {
 
     fn bus_dynamics_controls(&mut self, ui: &mut egui::Ui, bus_id: MixBusId, bus: &MixBusState) {
         if let Some(balance) = bus.balance.as_ref() {
-            let mut value = balance.effective().copied().unwrap_or(0.0);
-            if parameter_row(
-                ui,
-                self.language.tr("Balance", "平衡"),
-                &mut value,
-                specs::PAN,
-            )
-            .changed()
-            {
-                self.dispatch(SemanticCommand::SetBusBalance { bus: bus_id, value });
+            let balance_label = self.language.tr("Balance", "平衡");
+            match balance.effective().copied() {
+                Some(mut value) => {
+                    if parameter_row(ui, balance_label, &mut value, specs::PAN).changed() {
+                        self.dispatch(SemanticCommand::SetBusBalance { bus: bus_id, value });
+                    }
+                }
+                None => {
+                    parameter_row_waiting(ui, balance_label, specs::PAN);
+                }
             }
         }
-        let mut limiter = bus
-            .limiter
-            .threshold_db
-            .effective()
-            .copied()
-            .unwrap_or(specs::LIMITER.default);
-        if parameter_row(
-            ui,
-            self.language.tr("Limiter", "限制器"),
-            &mut limiter,
-            specs::LIMITER,
-        )
-        .changed()
-        {
-            self.dispatch(SemanticCommand::SetLimiter {
-                bus: bus_id,
-                threshold_db: limiter,
-            });
+        let limiter_label = self.language.tr("Limiter", "限制器");
+        match bus.limiter.threshold_db.effective().copied() {
+            Some(mut limiter) => {
+                if parameter_row(ui, limiter_label, &mut limiter, specs::LIMITER).changed() {
+                    self.dispatch(SemanticCommand::SetLimiter {
+                        bus: bus_id,
+                        threshold_db: limiter,
+                    });
+                }
+            }
+            None => {
+                parameter_row_waiting(ui, limiter_label, specs::LIMITER);
+            }
         }
     }
 
@@ -131,13 +126,8 @@ impl Flow8App {
                     ui.label(waiting_for_device_text(self.language));
                     continue;
                 };
-                if parameter_row(
-                    ui,
-                    &format!("{} Hz", band.frequency_hz.effective().unwrap_or(&0.0)),
-                    &mut gain,
-                    specs::EQ_GAIN,
-                )
-                .changed()
+                if parameter_row(ui, &format!("{frequency} Hz"), &mut gain, specs::EQ_GAIN)
+                    .changed()
                 {
                     self.dispatch(SemanticCommand::SetGeqBand {
                         bus: bus_id,
@@ -154,15 +144,21 @@ impl Flow8App {
     fn bus_delay_indicator(&mut self, ui: &mut egui::Ui, bus: &MixBusState) {
         let colors = palette(ui);
         if self.preferences.show_output_delay_indicator {
-            let ticks = bus.delay_ticks.effective().copied().unwrap_or(0);
+            let delay = bus
+                .delay_ticks
+                .effective()
+                .copied()
+                .map(|ticks| {
+                    format!(
+                        "{:.2} ms",
+                        ticks as f32 / DELAY_TICKS_PER_MILLISECOND as f32
+                    )
+                })
+                .unwrap_or_else(|| UNKNOWN_VALUE.to_owned());
             ui.label(
-                egui::RichText::new(format!(
-                    "{}: {:.2} ms",
-                    self.language.tr("Delay", "延迟"),
-                    ticks as f32 / DELAY_TICKS_PER_MILLISECOND as f32
-                ))
-                .size(10.0)
-                .color(colors.secondary),
+                egui::RichText::new(format!("{}: {delay}", self.language.tr("Delay", "延迟")))
+                    .size(10.0)
+                    .color(colors.secondary),
             );
         }
     }

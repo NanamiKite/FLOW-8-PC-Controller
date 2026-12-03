@@ -1,8 +1,9 @@
 use super::fx_setup_values;
 use crate::app::Flow8App;
-use crate::theme::{card, palette, section_heading};
+use crate::i18n::waiting_for_device_text;
+use crate::theme::{add_enabled_ui_once, card, palette, section_heading};
 use crate::widgets::mute_button;
-use crate::widgets::{parameter_row, state_button};
+use crate::widgets::{parameter_row, parameter_row_waiting, state_button};
 use eframe::egui;
 use flow8_core::{ChannelStateTarget, MuteTarget, SemanticCommand};
 use flow8_model::{FX_PRESET_COUNT, FxId, FxState, fx_preset_info, specs};
@@ -65,7 +66,7 @@ impl Flow8App {
         let mut selected_preset = None;
         ui.horizontal(|ui| {
             ui.label(self.language.tr("Preset", "预设"));
-            ui.add_enabled_ui(self.device_controls_ready(), |ui| {
+            add_enabled_ui_once(ui, self.device_controls_ready(), |ui| {
                 egui::ComboBox::from_id_salt(("fx-preset", index))
                     .selected_text(preset_label)
                     .width(190.0 * self.metrics.ui_scale)
@@ -99,72 +100,97 @@ impl Flow8App {
     }
 
     fn fx_pan_controls(&mut self, ui: &mut egui::Ui, fx_id: FxId, effect: &FxState) {
-        let mut pan = effect.pan.effective().copied().unwrap_or(0.0);
-        if parameter_row(ui, self.language.tr("Pan", "声像"), &mut pan, specs::PAN).changed() {
-            self.dispatch(SemanticCommand::SetFxPan {
-                fx: fx_id,
-                value: pan,
-            });
+        let pan_label = self.language.tr("Pan", "声像");
+        match effect.pan.effective().copied() {
+            Some(mut pan) => {
+                if parameter_row(ui, pan_label, &mut pan, specs::PAN).changed() {
+                    self.dispatch(SemanticCommand::SetFxPan {
+                        fx: fx_id,
+                        value: pan,
+                    });
+                }
+            }
+            None => {
+                parameter_row_waiting(ui, pan_label, specs::PAN);
+            }
         }
     }
 
     fn fx_setup_controls(&mut self, ui: &mut egui::Ui, fx_id: FxId, effect: &FxState) {
         let colors = palette(ui);
         let setup = fx_setup_values(effect);
-        ui.add_enabled_ui(setup.is_some(), |ui| {
-            // Placeholder values are only rendered in disabled controls;
-            // a composite write requires every preserved field to be known.
-            let (mut values, mut routes) = setup.unwrap_or(([0; 3], [false; 3]));
-            let mut setup_changed = false;
-            for (index, value) in values.iter_mut().enumerate() {
-                let mut display = *value as f32;
-                setup_changed |= parameter_row(
-                    ui,
-                    &format!("{} {}", self.language.tr("Parameter", "参数"), index + 1),
-                    &mut display,
-                    specs::FX_RAW,
-                )
-                .changed();
-                *value = display.round() as u8;
-            }
-            ui.separator();
-            section_heading(
-                ui,
-                self.language.tr("Return routing", "返回路由"),
-                colors.secondary,
-            );
-            ui.horizontal_wrapped(|ui| {
-                for (index, label) in ["MAIN", "MON1", "MON2"].into_iter().enumerate() {
-                    if state_button(ui, routes[index], label, colors.purple).clicked() {
-                        routes[index] = !routes[index];
-                        setup_changed = true;
-                    }
+        let (values, routes) = match setup {
+            Some((values, routes)) => (values, routes),
+            None => {
+                // Nothing to show for a composite the device has not sent.
+                for index in 0..3 {
+                    parameter_row_waiting(
+                        ui,
+                        &format!("{} {}", self.language.tr("Parameter", "参数"), index + 1),
+                        specs::FX_RAW,
+                    );
                 }
-            });
-            if setup_changed && setup.is_some() {
-                self.dispatch(SemanticCommand::SetFxSetup {
-                    fx: fx_id,
-                    values,
-                    return_to_main: routes[0],
-                    return_to_mon1: routes[1],
-                    return_to_mon2: routes[2],
-                });
+                ui.separator();
+                section_heading(
+                    ui,
+                    self.language.tr("Return routing", "返回路由"),
+                    colors.secondary,
+                );
+                ui.label(waiting_for_device_text(self.language));
+                return;
+            }
+        };
+        let mut values = values;
+        let mut routes = routes;
+        let mut setup_changed = false;
+        for (index, value) in values.iter_mut().enumerate() {
+            let mut display = *value as f32;
+            setup_changed |= parameter_row(
+                ui,
+                &format!("{} {}", self.language.tr("Parameter", "参数"), index + 1),
+                &mut display,
+                specs::FX_RAW,
+            )
+            .changed();
+            *value = display.round() as u8;
+        }
+        ui.separator();
+        section_heading(
+            ui,
+            self.language.tr("Return routing", "返回路由"),
+            colors.secondary,
+        );
+        ui.horizontal_wrapped(|ui| {
+            for (index, label) in ["MAIN", "MON1", "MON2"].into_iter().enumerate() {
+                if state_button(ui, routes[index], label, colors.purple).clicked() {
+                    routes[index] = !routes[index];
+                    setup_changed = true;
+                }
             }
         });
+        if setup_changed {
+            self.dispatch(SemanticCommand::SetFxSetup {
+                fx: fx_id,
+                values,
+                return_to_main: routes[0],
+                return_to_mon1: routes[1],
+                return_to_mon2: routes[2],
+            });
+        }
     }
 
     fn fx_tempo_controls(&mut self, ui: &mut egui::Ui) {
-        let mut tempo = self
-            .store
-            .state
-            .global_tempo_bpm
-            .effective()
-            .copied()
-            .unwrap_or(specs::TEMPO_DISPLAY.default);
-        if parameter_row(ui, "BPM", &mut tempo, specs::TEMPO_DISPLAY).changed() {
-            self.dispatch(SemanticCommand::SetTempo {
-                bpm: tempo.round() as u16,
-            });
+        match self.store.state.global_tempo_bpm.effective().copied() {
+            Some(mut tempo) => {
+                if parameter_row(ui, "BPM", &mut tempo, specs::TEMPO_DISPLAY).changed() {
+                    self.dispatch(SemanticCommand::SetTempo {
+                        bpm: tempo.round() as u16,
+                    });
+                }
+            }
+            None => {
+                parameter_row_waiting(ui, "BPM", specs::TEMPO_DISPLAY);
+            }
         }
     }
 }
