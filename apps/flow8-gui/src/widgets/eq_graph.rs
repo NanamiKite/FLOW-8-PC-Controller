@@ -40,7 +40,7 @@ pub(crate) fn eq_gain_graph(
         .bands
         .iter()
         .all(|band| band.gain_db.effective().is_some());
-    let accent = graph_accent(ui, colors.yellow, known);
+    let accent = graph_accent(ui, colors.accent, known);
     let mut points = Vec::new();
     let mut edit = None;
     for (index, band) in channel.eq.bands.iter().enumerate() {
@@ -143,7 +143,7 @@ fn eq_band_control(
         ui.painter().rect_stroke(
             response.rect,
             3.0,
-            Stroke::new(1.0, colors.blue),
+            Stroke::new(1.0, colors.accent),
             StrokeKind::Inside,
         );
     }
@@ -233,7 +233,7 @@ pub(crate) fn output_eq_graph(
         .bands
         .iter()
         .all(|band| band.gain_db.effective().is_some());
-    let accent = graph_accent(ui, colors.blue, known);
+    let accent = graph_accent(ui, colors.accent, known);
     draw_eq_line(ui, points.clone(), accent);
     let mut edit = None;
     for (index, (point, band)) in points.iter().zip(&eq.bands).enumerate() {

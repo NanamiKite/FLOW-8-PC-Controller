@@ -48,7 +48,7 @@ impl Flow8App {
                     .effective()
                     .copied()
                     .unwrap_or(false);
-                if state_button(ui, linked, "MON1 ↔ MON2", colors.green).clicked() {
+                if state_button(ui, linked, "MON1 ↔ MON2", colors.accent).clicked() {
                     self.dispatch(SemanticCommand::SetSetting(
                         KnownSetting::MonitorStereoLink(!linked),
                     ));

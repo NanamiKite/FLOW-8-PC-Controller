@@ -113,13 +113,14 @@ impl UiMetrics {
         // The slider value is the rendered scale: persisted or hand-edited
         // values outside the supported range load as the nearest bound.
         let scale = user_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
-        // Fractional point sizes render soft; every text style lands on a whole point.
+        // Fractional point sizes render soft; every text style lands on a whole
+        // point, and none below the 12-point legibility floor.
         Self {
             ui_scale: scale,
-            body_font: (14.0 * scale).round(),
-            button_font: (13.0 * scale).round(),
-            secondary_font: (11.0 * scale).round().max(11.0),
-            small_font: (10.0 * scale).round(),
+            body_font: (14.0 * scale).round().max(12.0),
+            button_font: (13.0 * scale).round().max(12.0),
+            secondary_font: (12.0 * scale).round().max(12.0),
+            small_font: (12.0 * scale).round().max(12.0),
             heading_font: (22.0 * scale).round(),
             control_height: (30.0 * scale).round_ui(),
             // add_space advances the cursor without rounding it. Keep scaled
@@ -133,9 +134,9 @@ impl UiMetrics {
         (self.body_font * 1.15).round()
     }
 
-    /// Parameter labels: one step below body text, never under 11 points.
+    /// Parameter labels: one step below body text, never under 12 points.
     pub(super) fn label_font(self) -> f32 {
-        (self.body_font * 0.9).round().max(11.0)
+        (self.body_font * 0.9).round().max(12.0)
     }
 }
 

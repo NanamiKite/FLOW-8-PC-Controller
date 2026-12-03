@@ -3,7 +3,7 @@ use crate::i18n::{
     UNKNOWN_VALUE, channel_number, destination_name, display_name, headphone_source_text,
     join_known, tap_point_text,
 };
-use crate::theme::{card_frame, palette, section_heading, topology_bus_color};
+use crate::theme::{bus_color, card_frame, card_title, palette};
 use crate::widgets::fader_level_text;
 use eframe::egui::containers::frame::Prepared;
 use eframe::egui::{self, Align, FontId, Layout, Vec2};
@@ -102,10 +102,10 @@ impl Flow8App {
         let colors = palette(ui);
         let mut card = card_frame(ui).begin(ui);
         let ui = &mut card.content_ui;
-        section_heading(
+        card_title(
             ui,
             self.language.tr("CHANNEL SENDS", "通道发送"),
-            colors.blue,
+            colors.accent,
         );
         ui.add_space(8.0);
         egui::ScrollArea::horizontal()
@@ -138,7 +138,7 @@ impl Flow8App {
                                 egui::Label::new(
                                     egui::RichText::new(destination_name(destination))
                                         .strong()
-                                        .color(topology_bus_color(ui, destination)),
+                                        .color(bus_color(ui, destination)),
                                 ),
                             );
                         }
@@ -195,7 +195,7 @@ impl Flow8App {
                                 let (text, color) = match level {
                                     Some(value) if value > 0.0 => (
                                         format!("{} dB", fader_level_text(value)),
-                                        topology_bus_color(ui, destination),
+                                        bus_color(ui, destination),
                                     ),
                                     Some(_) => ("−∞".to_owned(), colors.secondary),
                                     None => (UNKNOWN_VALUE.to_owned(), colors.secondary),
@@ -217,7 +217,7 @@ impl Flow8App {
         let mut card = card_frame(ui).begin(ui);
         let ui = &mut card.content_ui;
         ui.set_min_width(ui.available_width());
-        section_heading(ui, self.language.tr("OUTPUTS", "物理输出"), colors.green);
+        card_title(ui, self.language.tr("OUTPUTS", "物理输出"), colors.ok);
         egui::Grid::new("main-out-bus-sinks")
             .num_columns(3)
             .spacing(Vec2::new(
@@ -233,7 +233,7 @@ impl Flow8App {
                     ui.label(
                         egui::RichText::new(destination_name(destination))
                             .strong()
-                            .color(topology_bus_color(ui, destination)),
+                            .color(bus_color(ui, destination)),
                     );
                     ui.label("→");
                     let bus = self
@@ -260,7 +260,7 @@ impl Flow8App {
             });
 
         ui.separator();
-        section_heading(ui, self.language.tr("FX RETURNS", "FX 返回"), colors.purple);
+        card_title(ui, self.language.tr("FX RETURNS", "FX 返回"), colors.fx);
         egui::Grid::new("main-out-fx-returns")
             .num_columns(3)
             .spacing(Vec2::new(
@@ -273,7 +273,7 @@ impl Flow8App {
                         FxId::Fx1 => "FX1",
                         FxId::Fx2 => "FX2",
                     };
-                    ui.label(egui::RichText::new(source).strong().color(colors.purple));
+                    ui.label(egui::RichText::new(source).strong().color(colors.fx));
                     ui.label("→");
                     let returns = [
                         (effect.return_to_main.effective().copied(), "MAIN"),
@@ -297,7 +297,7 @@ impl Flow8App {
             });
 
         ui.separator();
-        section_heading(ui, self.language.tr("HEADPHONES", "耳机"), colors.green);
+        card_title(ui, self.language.tr("HEADPHONES", "耳机"), colors.ok);
         egui::Grid::new("main-out-headphones")
             .num_columns(2)
             .spacing(Vec2::new(

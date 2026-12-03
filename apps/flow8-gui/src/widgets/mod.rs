@@ -9,8 +9,8 @@ mod strip;
 
 pub(crate) use accessibility::{accessible_slider_input, accessible_slider_node};
 pub(crate) use buttons::{
-    action_button, badge, mute_button, name_button, segmented_choice, setting_button_sized,
-    small_tab, state_button, state_button_at, state_button_sized,
+    action_button, badge, mute_button, name_button, panel_toggle, segmented_choice, small_tab,
+    state_button, state_button_at, state_button_sized,
 };
 pub(crate) use eq_graph::{eq_gain_graph, output_eq_graph};
 pub(crate) use fader::{fader_level_text, fader_min_width, fader_sized, parse_route_level};

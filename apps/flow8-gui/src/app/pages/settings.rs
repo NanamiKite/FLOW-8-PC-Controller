@@ -6,8 +6,8 @@ use crate::i18n::{
 use crate::metrics::{
     SETTINGS_CONTENT_MAX_WIDTH, SettingsGridLayout, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP,
 };
-use crate::theme::{add_enabled_ui_once, card, card_frame, palette, section_heading};
-use crate::widgets::{committed_text, segmented_choice, setting_button_sized};
+use crate::theme::{add_enabled_ui_once, card, card_frame, card_title, palette};
+use crate::widgets::{committed_text, segmented_choice, state_button_sized};
 use eframe::egui::containers::frame::Prepared;
 use eframe::egui::{self, Align, Layout, Vec2};
 use flow8_core::{KnownSetting, SemanticCommand};
@@ -118,7 +118,7 @@ impl Flow8App {
 
     fn application_preferences_section(&mut self, ui: &mut egui::Ui, grid: SettingsGridLayout) {
         let colors = palette(ui);
-        section_heading(ui, self.language.tr("APPLICATION", "应用"), colors.blue);
+        card_title(ui, self.language.tr("APPLICATION", "应用"), colors.accent);
         let language = self.language;
         let language_selection =
             settings_form_row(ui, grid, language.tr("Language", "语言"), |ui| {
@@ -130,7 +130,7 @@ impl Flow8App {
                         (Language::English, "English"),
                         (Language::Chinese, "简体中文"),
                     ],
-                    colors.blue,
+                    colors.accent,
                 )
             });
         let theme_selection =
@@ -143,7 +143,7 @@ impl Flow8App {
                         (egui::Theme::Dark, language.tr("Dark", "深色")),
                         (egui::Theme::Light, language.tr("Light", "亮色")),
                     ],
-                    colors.blue,
+                    colors.accent,
                 )
             });
         if let Some(selected) = language_selection {
@@ -252,7 +252,7 @@ impl Flow8App {
                             (ControlGesture::Linear, self.language.tr("Linear", "线性")),
                             (ControlGesture::Rotary, self.language.tr("Rotary", "旋转")),
                         ],
-                        colors.blue,
+                        colors.accent,
                     );
                 },
             );
@@ -276,7 +276,7 @@ impl Flow8App {
                                 self.language.tr("Parametric", "参数"),
                             ),
                         ],
-                        colors.blue,
+                        colors.accent,
                     );
                 },
             );
@@ -285,7 +285,7 @@ impl Flow8App {
 
     fn connection_settings_section(&mut self, ui: &mut egui::Ui, grid: SettingsGridLayout) {
         let colors = palette(ui);
-        section_heading(ui, self.language.tr("CONNECTION", "连接"), colors.blue);
+        card_title(ui, self.language.tr("CONNECTION", "连接"), colors.accent);
         settings_form_row(ui, grid, self.language.tr("Mode", "模式"), |ui| {
             ui.label(self.language.tr("Bluetooth", "蓝牙"));
         });
@@ -308,7 +308,7 @@ impl Flow8App {
                 grid,
                 self.language.tr("Last connection error", "最近连接错误"),
                 |ui| {
-                    ui.label(egui::RichText::new(error).color(colors.red));
+                    ui.label(egui::RichText::new(error).color(colors.danger));
                 },
             );
         }
@@ -321,10 +321,10 @@ impl Flow8App {
     ) -> Prepared {
         let colors = palette(ui);
         settings_card(ui, grid, |ui| {
-            section_heading(
+            card_title(
                 ui,
                 self.language.tr("MIXER DISPLAY", "混音器显示"),
-                colors.yellow,
+                colors.accent,
             );
             // Checkboxes sit before their text, the same way as the visible
             // input toggles below, so every toggle in this card reads alike.
@@ -377,10 +377,10 @@ impl Flow8App {
             ],
         );
         settings_card(ui, grid, |ui| {
-            section_heading(
+            card_title(
                 ui,
                 self.language.tr("DEVICE / CONTROL", "设备 / 控制"),
-                colors.blue,
+                colors.accent,
             );
             settings_device_row(
                 ui,
@@ -412,7 +412,7 @@ impl Flow8App {
                         grid,
                         footswitch,
                         [(true, "FX"), (false, self.language.tr("Snapshot", "快照"))],
-                        colors.blue,
+                        colors.accent,
                     ) {
                         self.dispatch(SemanticCommand::SetSetting(KnownSetting::FootswitchFxMode(
                             fx_mode,
@@ -429,7 +429,7 @@ impl Flow8App {
                 ready,
                 |ui| {
                     if let Some(value) =
-                        settings_switch(ui, grid, linked, self.language, colors.blue)
+                        settings_switch(ui, grid, linked, self.language, colors.accent)
                     {
                         self.dispatch(SemanticCommand::SetSetting(
                             KnownSetting::DeviceLinkedSelection(value),
@@ -443,10 +443,10 @@ impl Flow8App {
     fn last_scan_settings_card(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
         card(ui, |ui| {
-            section_heading(
+            card_title(
                 ui,
                 self.language.tr("Devices found", "扫描到的设备"),
-                colors.blue,
+                colors.accent,
             );
             for device in &self.discovered_devices {
                 ui.label(format!(
@@ -691,7 +691,7 @@ fn settings_button(
     label: &str,
     accent: egui::Color32,
 ) -> egui::Response {
-    setting_button_sized(
+    state_button_sized(
         ui,
         selected,
         label,

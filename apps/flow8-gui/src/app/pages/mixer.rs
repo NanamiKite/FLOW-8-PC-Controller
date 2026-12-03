@@ -7,7 +7,7 @@ use crate::metrics::{
 use crate::theme::{SCROLL_HANDLE_DRAG, SCROLL_HANDLE_HOVER, SCROLL_HANDLE_REST, palette};
 use crate::widgets::{
     StripAction, action_button, channel_min_width, channel_strip, fader_level_text,
-    fader_min_width, fader_sized, meter_widget_sized, mixer_divider, state_button,
+    fader_min_width, fader_sized, meter_widget_sized, mixer_divider, panel_toggle,
     state_button_sized, strip_controls,
 };
 use eframe::egui::emath::GuiRounding as _;
@@ -52,17 +52,12 @@ impl Flow8App {
                 ui.label(
                     egui::RichText::new(self.language.tr("INPUTS →", "输入 →"))
                         .strong()
-                        .color(colors.yellow),
+                        .color(colors.accent),
                 );
                 self.bus_buttons(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if state_button(
-                        ui,
-                        self.inspector_open,
-                        self.language.tr("Details", "详情"),
-                        colors.blue,
-                    )
-                    .clicked()
+                    if panel_toggle(ui, self.inspector_open, self.language.tr("Details", "详情"))
+                        .clicked()
                     {
                         self.inspector_open = !self.inspector_open;
                     }
@@ -143,7 +138,7 @@ impl Flow8App {
                                     ui,
                                     self.inspector_input == input,
                                     label,
-                                    colors.blue,
+                                    colors.accent,
                                     tab_size,
                                 )
                                 .clicked()
@@ -354,7 +349,7 @@ impl Flow8App {
         let destination = self.store.state.selected_destination;
         egui::Frame::new()
             .fill(colors.master_surface)
-            .stroke(Stroke::new(1.0, colors.blue.gamma_multiply(0.7)))
+            .stroke(Stroke::new(1.0, colors.accent.gamma_multiply(0.7)))
             .corner_radius(8)
             .inner_margin(8)
             .show(ui, |ui| {
@@ -383,7 +378,7 @@ impl Flow8App {
                                     egui::RichText::new(title)
                                         .size(self.metrics.body_font)
                                         .strong()
-                                        .color(colors.blue),
+                                        .color(colors.accent),
                                 );
                             },
                         );

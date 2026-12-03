@@ -2,7 +2,8 @@ use crate::app::Flow8App;
 use crate::app::confirmation::ConfirmationAction;
 use crate::i18n::{Language, waiting_for_device_text};
 use crate::metrics::SnapshotGridLayout;
-use crate::theme::{card_frame, palette};
+use crate::theme::{add_enabled_ui_once, card_frame, palette};
+use crate::widgets::{action_button, state_button_sized};
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, FontId, Layout, Response, Sense, Vec2};
 use flow8_core::SemanticCommand;
@@ -29,12 +30,11 @@ impl Flow8App {
                         .color(colors.text),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add_enabled(
-                            device_ready,
-                            egui::Button::new(self.language.tr("Refresh slots", "刷新槽位")),
-                        )
-                        .clicked()
+                    if add_enabled_ui_once(ui, device_ready, |ui| {
+                        action_button(ui, self.language.tr("Refresh slots", "刷新槽位"))
+                    })
+                    .inner
+                    .clicked()
                     {
                         self.dispatch(SemanticCommand::RequestSnapshotNames);
                     }
@@ -53,7 +53,7 @@ impl Flow8App {
                                 ui.label(
                                     egui::RichText::new(format!("{:02}", snapshot.slot + 1))
                                         .strong()
-                                        .color(colors.yellow),
+                                        .color(colors.accent),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     snapshot_status_badge(ui, &status, self.language);
@@ -208,13 +208,13 @@ pub(in crate::app) fn snapshot_status_badge(
     let (label, fill, foreground) = match status {
         DeviceSlotStatus::Free => (
             language.tr("Free", "空闲"),
-            colors.green.gamma_multiply(0.35),
-            colors.green,
+            colors.ok.gamma_multiply(0.35),
+            colors.ok,
         ),
         DeviceSlotStatus::Occupied(_) => (
             language.tr("Occupied", "已占用"),
-            colors.red.gamma_multiply(0.35),
-            colors.red,
+            colors.danger.gamma_multiply(0.35),
+            colors.danger,
         ),
         DeviceSlotStatus::Unknown => (
             language.tr("Unknown", "未知"),
@@ -301,5 +301,8 @@ pub(in crate::app) fn snapshot_action_button(
     enabled: bool,
     size: Vec2,
 ) -> Response {
-    ui.add_enabled(enabled, egui::Button::new(label).min_size(size))
+    add_enabled_ui_once(ui, enabled, |ui| {
+        state_button_sized(ui, false, label, palette(ui).accent, size)
+    })
+    .inner
 }

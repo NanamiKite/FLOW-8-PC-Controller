@@ -218,7 +218,7 @@ pub(crate) fn fader_sized(
         painter.rect_stroke(
             rect.shrink(1.0),
             4.0,
-            Stroke::new(1.0, colors.blue),
+            Stroke::new(1.0, colors.accent),
             StrokeKind::Inside,
         );
     }
@@ -227,7 +227,7 @@ pub(crate) fn fader_sized(
     painter.rect_filled(
         Rect::from_min_max(Pos2::new(track.left(), fill_top), track.right_bottom()),
         2.0,
-        colors.yellow,
+        colors.accent,
     );
     let scale_font = egui::TextStyle::Button.resolve(ui.style());
     let scale_label_x = rect.left() + FADER_LABEL_X;
@@ -257,7 +257,7 @@ pub(crate) fn fader_sized(
         thumb,
         4.0,
         if pointer_held {
-            colors.yellow
+            colors.accent
         } else if response.hovered() {
             Color32::WHITE
         } else {

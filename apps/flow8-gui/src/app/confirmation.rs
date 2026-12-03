@@ -277,7 +277,7 @@ impl Flow8App {
                                 "名称不能包含换行等特殊字符。",
                             )
                         };
-                        ui.label(egui::RichText::new(hint).color(colors.red));
+                        ui.label(egui::RichText::new(hint).color(colors.danger));
                     }
                 }
                 ui.add_space(12.0);

@@ -7,8 +7,8 @@ use crate::metrics::{
 };
 use crate::theme::palette;
 use crate::widgets::{
-    accessible_slider_input, accessible_slider_node, fader_level_text, state_button_at,
-    state_button_sized,
+    accessible_slider_input, accessible_slider_node, fader_level_text, segmented_choice,
+    state_button_at,
 };
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Stroke, StrokeKind, Vec2};
@@ -219,10 +219,8 @@ impl Flow8App {
                     } else {
                         1.0
                     },
-                    if response.has_focus() {
-                        colors.blue
-                    } else if selected {
-                        colors.yellow
+                    if response.has_focus() || selected {
+                        colors.accent
                     } else {
                         colors.border
                     },
@@ -267,7 +265,7 @@ impl Flow8App {
                 let a = center + Vec2::angled(angle) * (knob_radius - 4.0 * scale);
                 let b = center + Vec2::angled(angle) * (knob_radius + 4.0 * scale);
                 ui.painter()
-                    .line_segment([a, b], Stroke::new(3.0 * scale, colors.yellow));
+                    .line_segment([a, b], Stroke::new(3.0 * scale, colors.accent));
             }
             ui.painter().text(
                 center,
@@ -288,9 +286,9 @@ impl Flow8App {
                 meter_rect,
                 2.0,
                 if meter >= 0.0 {
-                    colors.red
+                    colors.danger
                 } else {
-                    colors.green
+                    colors.ok
                 },
             );
             let button_gap = (8.0 * scale).round_ui();
@@ -309,7 +307,7 @@ impl Flow8App {
                 ui,
                 muted,
                 self.language.tr("MUTE", "静音"),
-                colors.red,
+                colors.danger_fill,
                 mute_rect,
             )
             .clicked()
@@ -324,7 +322,7 @@ impl Flow8App {
                 ui,
                 soloed,
                 self.language.tr("SOLO", "独奏"),
-                colors.yellow,
+                colors.attention,
                 solo_rect,
             )
             .clicked()
@@ -352,9 +350,12 @@ impl Flow8App {
                 .x
         };
         let button_padding = 2.0 * ui.spacing().button_padding.x + 4.0;
+        // A segment of the Control | Layout switch; the trough's rim and
+        // the gap between the two segments are added below.
         let mode_width = (measure(control_label).max(measure(layout_label)) + button_padding)
             .max(STATE_BUTTON_MIN_WIDTH)
             .ceil();
+        let mode_group_width = 2.0 * mode_width + 6.0 * self.metrics.ui_scale - 2.0;
         let bus_width = (measure("MON1").max(measure("MAIN")) + button_padding)
             .max(TAB_BUTTON_MIN_WIDTH)
             .ceil();
@@ -394,25 +395,19 @@ impl Flow8App {
                     // Tighter around the rule than between the other groups.
                     ui.spacing_mut().item_spacing.x = gap;
                     ui.allocate_ui_with_layout(
-                        Vec2::new(2.0 * mode_width + gap, height),
+                        Vec2::new(mode_group_width, height),
                         Layout::left_to_right(Align::Center),
                         |ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            for (layout_mode, label, accent) in [
-                                (false, control_label, colors.yellow),
-                                (true, layout_label, colors.blue),
-                            ] {
-                                if state_button_sized(
-                                    ui,
-                                    self.stage_layout_mode == layout_mode,
-                                    label,
-                                    accent,
-                                    Vec2::new(mode_width, height),
-                                )
-                                .clicked()
-                                {
-                                    self.stage_layout_mode = layout_mode;
-                                }
+                            if let Some(layout_mode) = segmented_choice(
+                                ui,
+                                Some(self.stage_layout_mode),
+                                [(false, control_label), (true, layout_label)],
+                                colors.accent,
+                                mode_width,
+                                height,
+                                self.metrics.ui_scale,
+                            ) {
+                                self.stage_layout_mode = layout_mode;
                             }
                         },
                     );
