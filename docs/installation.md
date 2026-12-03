@@ -7,9 +7,9 @@ The Windows x64 FLOW 8 PC Controller installer installs the GUI only. It does no
 1. Download a published `FLOW-8-PC-Controller-<version>-windows-x64.exe` from this repository's release assets. If there is no release asset yet, the [development guide](DEVELOPMENT.md) describes building an installer; users do not need Cargo for a published installer.
 2. Install DirectHCI separately. In its Control Panel, start the service and select a supported Bluetooth controller. If the panel says **Not prepared**, follow [DirectHCI's instructions](https://github.com/NanamiKite/DirectHCI) for that controller. FLOW 8 PC Controller cannot prepare or repair it by itself.
 3. Run the FLOW installer and choose an installation directory. The default is under the current user's Programs directory; installation itself does not request elevation.
-4. For the current DirectHCI controller-acquisition path, run the installed FLOW 8 PC Controller shortcut as administrator. This does not replace DirectHCI's own setup. Start the mixer, enable **PAIR REMOTE / PAIR APP** if this is a new client identity, and connect. Wait for Ready before making changes.
+4. For the current DirectHCI controller-acquisition path, run the installed FLOW 8 PC Controller shortcut as administrator. This does not replace DirectHCI's own setup. Start the mixer, enable **PAIR REMOTE / PAIR APP** if this is a new client identity, and connect. Wait for **Connected** before making changes.
 
-The installer can warn that the DirectHCI service is absent, but it does not start, configure or repair that service and does not switch a Windows Bluetooth driver.
+Starting the app again while it is running brings the existing window to the front; `--allow-multiple` starts a second instance. The installer warns when the DirectHCI service is absent; it does not set that service up or switch Bluetooth drivers.
 
 ## User data and logs
 

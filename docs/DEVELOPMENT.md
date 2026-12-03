@@ -21,7 +21,7 @@ The Rust workspace contains:
 
 | Package | Purpose |
 |---|---|
-| `flow8-model` | Mixer model, parameter specifications, evidence metadata |
+| `flow8-model` | Mixer model, parameter specifications, value provenance tags |
 | `flow8-protocol` | Packet framing, encoding, typed RX parsing, numeric conversion, state-message reassembly |
 | `flow8-core` | Store, pending/confirmed state, semantic command handling, deterministic fixtures |
 | `flow8-directhci` | FLOW-specific adapter over the generic DirectHCI BLE SDK |
@@ -199,7 +199,7 @@ The Rust-only Windows native backend is retained for experimentation and regress
 
 It is not the production default.
 
-If enabled through an environment override, document the exact override in the relevant issue or private investigation record. Do not present an experimental run as production validation.
+Runs made with this backend are experimental and do not describe the production path.
 
 On Windows, `FLOW8_BLE_BACKEND=windows-native` (or `native`) selects this legacy
 backend; leaving it unset uses DirectHCI. The override has no effect on Linux.
@@ -279,7 +279,7 @@ GUI
 
 The physical mixer remains the source of truth.
 
-Do not make GUI-local state authoritative simply to make controls appear responsive.
+GUI-local state never becomes authoritative just to make controls look responsive.
 
 ## DirectHCI session lifecycle
 
@@ -329,13 +329,9 @@ connect
 
 Avoid pasting unrelated startup/build output unless relevant.
 
-## Testing policy
+## Running checks
 
-Do not run the full test suite after every small edit.
-
-Use the smallest check that gives useful confidence for the change.
-
-Typical lightweight checks:
+Formatting and the crate touched by a change:
 
 ```bash
 cargo fmt --all -- --check
@@ -345,11 +341,12 @@ cargo check -p flow8-ble
 cargo check -p flow8-gui
 ```
 
-Use broader checks for milestone changes:
+The whole workspace, before a release or a larger change:
 
 ```bash
 cargo check --workspace
 cargo test --workspace
+cargo clippy --workspace --all-targets
 ```
 
 Windows-target checks may be run from Linux when useful:
@@ -358,7 +355,10 @@ Windows-target checks may be run from Linux when useful:
 cargo check -p flow8-ble -p flow8-gui --target x86_64-pc-windows-gnu
 ```
 
-Do not run Clippy sweeps or full hardware tests for every incremental change unless explicitly required.
+In the other direction, from a Windows host, the Linux build scripts of the
+BLE stack (`libdbus-sys`) need pkg-config, so a full cross check stops there;
+modules that only use the standard library can still be checked with
+`--target x86_64-unknown-linux-gnu`.
 
 ## Offline tests
 
@@ -376,49 +376,15 @@ Synthetic data must not leak into the production GUI as if it were real hardware
 
 The production application does not have a Simulator device source.
 
-## Hardware validation
+## Recording hardware results
 
-Real-hardware behavior must be recorded separately from inferred or reverse-engineered behavior.
+Results from a real FLOW 8 are kept in [device observations](validation.md); the [hardware test checklist](hardware-test-plan.md) is the sequence to run. Record the app version, firmware, OS, Bluetooth controller, ATT MTU, handshake behavior, notification sequences, fragmentation, confirmed command behavior, and reconnect behavior. A behavior seen only in the APK or in the codec is written as such until a device run confirms it.
 
-Use [validation.md](validation.md) for current results and
-[hardware-test-plan.md](hardware-test-plan.md) for the manual acceptance
-checklist. Record results such as:
+## Protocol notes
 
-- successful connection
-- actual ATT MTU
-- handshake behavior
-- real notification sequences
-- packet fragmentation
-- confirmed command behavior
-- reconnect behavior
-- Windows-specific results
+Protocol facts are kept apart from implementation details, in `docs/protocol.md`, `docs/ble.md`, `docs/validation.md`, and `docs/state-model.md`: the protocol overview and its principles, BLE transport behavior, observed device capabilities, open questions, and state model semantics.
 
-Do not promote an inferred protocol behavior to "verified" without physical-device evidence.
-
-## Protocol and evidence records
-
-Keep protocol facts separate from implementation details.
-
-Use:
-
-```text
-docs/protocol.md
-docs/ble.md
-docs/validation.md
-docs/state-model.md
-```
-
-for:
-
-- the public protocol overview and implementation principles
-- BLE transport behavior
-- observed hardware capabilities and evidence levels
-- known unknowns
-- state model semantics
-
-Do not copy APK source code into production implementation unless legally and technically appropriate.
-
-Prefer independent protocol descriptions and independently written Rust implementations.
+Do not copy APK source code into the production implementation unless that is legally and technically appropriate; prefer independent protocol descriptions and independently written Rust.
 
 ## Captures
 
@@ -441,9 +407,11 @@ Cargo resolves the SDK revision pinned in the adapter manifest and lockfile;
 CI does not need a separate DirectHCI checkout.
 
 Pushes to `main`, pull requests, and manual runs check formatting, the locked
-workspace, and the workspace build on Linux and Windows. CI does not start
-`directhcid`, access FLOW 8 hardware, package an installer, or run software tests.
-Hardware acceptance remains a separate manual step.
+workspace, and the workspace build on Linux and Windows, and run the
+single-instance tests. CI does not start `directhcid`, access FLOW 8 hardware,
+or package an installer. The rest of the test suite is a local check; results
+from a real FLOW 8 come from the manual
+[hardware test checklist](hardware-test-plan.md).
 
 ## Development boundaries
 
@@ -492,7 +460,7 @@ under `%LOCALAPPDATA%\FLOW 8 PC Controller\installer-output`. The installer vers
 comes from the workspace Cargo metadata. It prints SHA-256 hashes for the GUI
 and installer, and saves an `.exe.sha256` checksum file beside the installer.
 Before publishing a release, verify a fresh
-install, upgrade, launch, controller connection through Ready, disconnect,
+install, upgrade, launch, controller connection through Connected, disconnect,
 uninstall, identity-file preservation, signing status and corresponding source.
 The FLOW installer never installs or removes DirectHCI, a driver, or user credentials.
 The user-facing installation path is in [installation.md](installation.md).
@@ -501,14 +469,13 @@ The packaged GUI does not require PowerShell, Cargo, a manually launched console
 
 ## Related documentation
 
-Use the dedicated documents for deeper details:
-
-- `docs/architecture.md`
-- `docs/ble.md`
-- `docs/protocol.md`
-- `docs/state-model.md`
-- `docs/validation.md`
-- `docs/hardware-test-plan.md`
-- `docs/midi.md`
+- [Architecture](architecture.md): layers, boundaries, and the session state flow.
+- [BLE transport](ble.md): the DirectHCI path and the observed GATT profile.
+- [Protocol](protocol.md): the FLOW 8 protocol overview.
+- [State model](state-model.md): Store, commands, and device updates.
+- [Device observations](validation.md): what has been seen on a real mixer.
+- [Hardware test checklist](hardware-test-plan.md): the manual sequence for extending it.
+- [MIDI reference](midi.md): the official USB MIDI chart, for comparison.
+- [Installation](installation.md) and [user guide](user-guide.md): the user-facing docs.
 
 The historical C++/Qt implementation is kept on the separate `c++` branch.

@@ -45,17 +45,16 @@ The official mapping keeps three MIDI concepts separate:
 - independent FX engine control uses displayed channels 14-15;
 - snapshot, common FX mute, and global Tap Tempo use displayed channel 16.
 
-The desktop Layer Bar does not change this documented mapping: `FX1`/`FX2` pages address the
-engine model, while monitor/main pages use their bus/send models. UI layer names are not
-MIDI-channel assignments, and no control is synthesized merely because a page exists.
+The bus tabs in the GUI do not change this documented mapping: the `FX1`/`FX2` views cover
+the FX engines, while the MAIN and MON views use the bus models. UI tab names are not
+MIDI-channel assignments, and no control is synthesized merely because a view exists.
 
 The official MIDI chart does not establish messages for the project's USB routing,
 monitor-link, or output settings. Assisted Setup and remote EZ GAIN are not implemented
 in the Rust GUI; no MIDI or BLE command for remote EZ GAIN is currently identified.
 
-These mappings are **officially documented capabilities**, not proof that this project's
-future MIDI backend transmitted them successfully. Runtime validation remains
-**BLOCKED: NEED_HARDWARE**.
+These mappings come from the official chart; a MIDI backend has not been implemented or
+tested in the Rust application yet.
 
 ## Value ranges in the official chart
 
@@ -71,13 +70,12 @@ future MIDI backend transmitted them successfully. Runtime validation remains
 ## SysEx status
 
 The active Rust application does not implement a USB MIDI/SysEx transport or
-state-application path. Historical SysEx observations are not evidence that
-this application's BLE connection depends on USB MIDI.
+state-application path. This application's BLE connection does not depend on USB MIDI.
 
-## UNKNOWN / BLOCKED
+## Open questions
 
 - portable Rust MIDI I/O backend and cross-platform port naming;
-- actual Windows/Linux enumeration and device acceptance;
+- actual Windows/Linux enumeration and device behavior;
 - feedback behavior and timing;
 - Program Change numbering as exposed by a future library API;
 - SysEx length/offset stability across firmware;
