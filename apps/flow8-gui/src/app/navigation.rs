@@ -1,7 +1,7 @@
 use crate::app::{Flow8App, Page};
 use crate::i18n::{Language, destination_name, localized_status_message, session_state_text};
-use crate::theme::{Palette, palette};
-use crate::widgets::small_tab;
+use crate::theme::{add_enabled_ui_once, palette};
+use crate::widgets::{action_button, small_tab, state_button};
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Align, Color32, Layout, Shadow, Stroke};
 use flow8_ble::DeviceCommand;
@@ -35,11 +35,15 @@ fn shell_bar(
     );
 }
 
-fn bus_accent(colors: Palette, destination: MixDestination) -> Color32 {
-    match destination {
-        MixDestination::Main => colors.text,
-        MixDestination::Monitor1 | MixDestination::Monitor2 => colors.green,
-        MixDestination::Fx1 | MixDestination::Fx2 => colors.purple,
+/// Session status color: ready is ok, a session still working is attention,
+/// an error is danger, and offline is simply quiet.
+fn session_color(ui: &egui::Ui, state: SessionState) -> Color32 {
+    let colors = palette(ui);
+    match state {
+        SessionState::Ready => colors.status_ok,
+        SessionState::Error => colors.danger,
+        SessionState::Disconnected => colors.secondary,
+        _ => colors.attention,
     }
 }
 
@@ -51,13 +55,13 @@ impl Flow8App {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("FLOW 8")
-                        .size(22.0)
+                        .size(self.metrics.heading_font)
                         .strong()
                         .color(colors.text),
                 );
                 ui.label(
                     egui::RichText::new(self.language.tr("PC CONTROLLER", "PC 控制器"))
-                        .size(10.0)
+                        .size(self.metrics.small_font)
                         .color(colors.secondary),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -66,7 +70,7 @@ impl Flow8App {
                         Language::English => "中文",
                         Language::Chinese => "English",
                     };
-                    if ui.button(language_label).clicked() {
+                    if action_button(ui, language_label).clicked() {
                         self.language = if self.language == Language::English {
                             Language::Chinese
                         } else {
@@ -89,24 +93,27 @@ impl Flow8App {
                     } else {
                         session_state_text(self.store.state.session, self.language)
                     };
-                    let status = format!("● {state_text}");
-                    ui.label(egui::RichText::new(status).strong().color(
-                        if self.store.state.session == SessionState::Error {
-                            colors.red
-                        } else {
-                            colors.blue
-                        },
-                    ));
+                    // The dot carries the status color; the words stay in
+                    // the readable text color.
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.label(
+                            egui::RichText::new("●")
+                                .strong()
+                                .color(session_color(ui, self.store.state.session)),
+                        );
+                        ui.label(egui::RichText::new(state_text).color(colors.text));
+                    });
                 });
             });
         });
     }
 
     fn connection_buttons(&mut self, ui: &mut egui::Ui) {
-        let disconnect = ui.add_enabled(
-            !self.disconnect_request_pending,
-            egui::Button::new(self.language.tr("Disconnect", "断开")),
-        );
+        let disconnect = add_enabled_ui_once(ui, !self.disconnect_request_pending, |ui| {
+            action_button(ui, self.language.tr("Disconnect", "断开"))
+        })
+        .inner;
         if disconnect.clicked()
             && let Err(error) = self.request_disconnect()
         {
@@ -121,7 +128,10 @@ impl Flow8App {
                 self.store.state.session,
                 SessionState::Disconnected | SessionState::Error
             );
-        let connect = ui.add_enabled(idle, egui::Button::new(self.language.tr("Connect", "连接")));
+        let connect = add_enabled_ui_once(ui, idle, |ui| {
+            action_button(ui, self.language.tr("Connect", "连接"))
+        })
+        .inner;
         if connect.clicked() {
             // A fresh session must not expose stale values from the prior device.
             self.store = Flow8Store::disconnected();
@@ -139,12 +149,14 @@ impl Flow8App {
                 Err(error) => self.message = error,
             }
         }
-        let scan = ui
-            .add_enabled(idle, egui::Button::new(self.language.tr("Scan", "扫描")))
-            .on_disabled_hover_text(self.language.tr(
-                "Disconnect before scanning for devices.",
-                "请先断开当前设备，再扫描其他设备。",
-            ));
+        let scan = add_enabled_ui_once(ui, idle, |ui| {
+            action_button(ui, self.language.tr("Scan", "扫描"))
+        })
+        .inner
+        .on_disabled_hover_text(self.language.tr(
+            "Disconnect before scanning for devices.",
+            "请先断开当前设备，再扫描其他设备。",
+        ));
         if scan.clicked() {
             match self.runtime.send(DeviceCommand::Scan {
                 duration: Duration::from_secs(4),
@@ -162,8 +174,14 @@ impl Flow8App {
     fn setup_menu(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
         let on_setup_page = Page::SETUP_PAGES.contains(&self.page);
-        let button =
-            ui.add(egui::Button::new(self.language.tr("Setup", "设置")).selected(on_setup_page));
+        // The accent selected state marks the open setup page in both
+        // themes; the stock selection fill is too faint in the light one.
+        let button = state_button(
+            ui,
+            on_setup_page,
+            self.language.tr("Setup", "设置"),
+            colors.accent,
+        );
         // Right-align the menu to its button so it opens inside the window
         // instead of being clamped against the right edge; the bar margin
         // keeps it clear of the window border.
@@ -209,7 +227,7 @@ impl Flow8App {
     /// Entry at the left of a Setup sub-page title: back to the main view
     /// the user was on before opening Setup.
     pub(super) fn setup_back_button(&mut self, ui: &mut egui::Ui) {
-        if ui.button(self.language.tr("← Back", "← 返回")).clicked() {
+        if action_button(ui, self.language.tr("← Back", "← 返回")).clicked() {
             self.page = self.setup_return_page;
         }
     }
@@ -227,19 +245,16 @@ impl Flow8App {
 
     /// The only bus switch in the app; the MIXER and STAGE toolbars both show it.
     pub(super) fn bus_buttons(&mut self, ui: &mut egui::Ui) {
-        let colors = palette(ui);
         for destination in MixDestination::ALL {
             let selected = self.store.state.selected_destination == destination;
-            let accent = bus_accent(colors, destination);
-            if small_tab(ui, selected, destination_name(destination), accent).clicked() {
+            if small_tab(ui, selected, destination_name(destination)).clicked() {
                 self.select_destination(destination);
             }
         }
     }
 
     fn view_button(&mut self, ui: &mut egui::Ui, page: Page, label: &str) {
-        let colors = palette(ui);
-        if small_tab(ui, self.page == page, label, colors.yellow).clicked() {
+        if small_tab(ui, self.page == page, label).clicked() {
             self.page = page;
         }
     }
@@ -269,7 +284,7 @@ impl Flow8App {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.label(
                         egui::RichText::new(&self.message)
-                            .size(10.0)
+                            .size(self.metrics.small_font)
                             .color(colors.secondary),
                     );
                 });

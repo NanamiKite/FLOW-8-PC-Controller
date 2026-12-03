@@ -50,7 +50,7 @@ pub(crate) fn pan_control(
         ui.painter().rect_stroke(
             rect.expand(2.0),
             3.0,
-            Stroke::new(1.0, colors.blue),
+            Stroke::new(1.0, colors.accent),
             StrokeKind::Inside,
         );
     }

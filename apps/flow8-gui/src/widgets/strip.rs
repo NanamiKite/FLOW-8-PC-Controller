@@ -120,7 +120,7 @@ pub(crate) fn channel_strip(
         .stroke(Stroke::new(
             1.0,
             if selected {
-                colors.yellow
+                colors.accent
             } else {
                 colors.border
             },
@@ -153,7 +153,7 @@ pub(crate) fn channel_strip(
                         ui.label(
                             egui::RichText::new(icon)
                                 .size(20.0 * metrics.ui_scale)
-                                .color(if selected { colors.yellow } else { colors.text }),
+                                .color(if selected { colors.accent } else { colors.text }),
                         );
                     }
                     let name = channel
@@ -190,9 +190,13 @@ pub(crate) fn channel_strip(
                             (STRIP_STATUS_HEIGHT * metrics.ui_scale).round_ui(),
                         ],
                         egui::Label::new(
-                            egui::RichText::new(status)
-                                .size(metrics.small_font)
-                                .color(if phantom { colors.red } else { colors.blue }),
+                            egui::RichText::new(status).size(metrics.small_font).color(
+                                if phantom {
+                                    colors.danger
+                                } else {
+                                    colors.accent
+                                },
+                            ),
                         ),
                     );
                     ui.add_space(4.0);
@@ -291,7 +295,7 @@ pub(crate) fn channel_strip(
                                     ui,
                                     muted,
                                     language.tr("MUTE", "静音"),
-                                    colors.red,
+                                    colors.danger_fill,
                                     size,
                                 )
                                 .clicked()
@@ -304,7 +308,7 @@ pub(crate) fn channel_strip(
                                 ui,
                                 soloed,
                                 language.tr("SOLO", "独奏"),
-                                colors.yellow,
+                                colors.attention,
                                 size,
                             )
                             .clicked()

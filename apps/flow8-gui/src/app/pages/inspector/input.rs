@@ -69,7 +69,14 @@ impl Flow8App {
             });
         }
         let soloed = channel.soloed.effective().copied().unwrap_or(false);
-        if state_button(ui, soloed, self.language.tr("Solo", "独奏"), colors.yellow).clicked() {
+        if state_button(
+            ui,
+            soloed,
+            self.language.tr("Solo", "独奏"),
+            colors.attention,
+        )
+        .clicked()
+        {
             self.dispatch(SemanticCommand::SetSolo {
                 input: id,
                 enabled: !soloed,
@@ -87,7 +94,7 @@ impl Flow8App {
         ui.horizontal_wrapped(|ui| {
             if channel.capabilities.phantom {
                 let enabled = *channel.phantom_48v.effective().unwrap_or(&false);
-                if state_button(ui, enabled, "48 V", colors.red).clicked() {
+                if state_button(ui, enabled, "48 V", colors.danger_fill).clicked() {
                     if enabled {
                         self.pending_confirmation = None;
                         self.dispatch(SemanticCommand::SetPhantom {
@@ -101,7 +108,8 @@ impl Flow8App {
             }
             if channel.capabilities.phase {
                 let phase = *channel.phase_inverted.effective().unwrap_or(&false);
-                if state_button(ui, phase, self.language.tr("Phase", "极性"), colors.blue).clicked()
+                if state_button(ui, phase, self.language.tr("Phase", "极性"), colors.accent)
+                    .clicked()
                 {
                     self.dispatch(SemanticCommand::SetPhase {
                         input: id,
@@ -120,7 +128,7 @@ impl Flow8App {
                         ui,
                         setting.is_some_and(|(enabled, _)| enabled),
                         self.language.tr("Low Cut", "低切"),
-                        colors.yellow,
+                        colors.attention,
                     )
                     .clicked()
                 })

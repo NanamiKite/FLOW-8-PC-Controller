@@ -1,5 +1,5 @@
 use crate::metrics::{STATE_BUTTON_MIN_WIDTH, TAB_BUTTON_MIN_WIDTH};
-use crate::theme::palette;
+use crate::theme::{accent_text, palette, state_style, tab_style};
 use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Color32, FontId, Rect, Response, Sense, Stroke, StrokeKind, Vec2};
 use std::sync::Arc;
@@ -9,25 +9,19 @@ use std::sync::Arc;
 const SEGMENT_PADDING: f32 = 2.0;
 const SEGMENT_GAP: f32 = 2.0;
 
-pub(crate) fn small_tab(
-    ui: &mut egui::Ui,
-    selected: bool,
-    label: &str,
-    accent: Color32,
-) -> Response {
+/// A view or bus tab: text only until selected, then the accent.
+pub(crate) fn small_tab(ui: &mut egui::Ui, selected: bool, label: &str) -> Response {
     let colors = palette(ui);
+    let accent = colors.accent;
+    let (text, fill) = tab_style(colors, ui.visuals().dark_mode, selected);
     selection_button(
         ui,
         selected,
         label,
         accent,
         SelectionButtonStyle {
-            text: if selected { accent } else { colors.secondary },
-            fill: if selected {
-                accent.gamma_multiply(0.17)
-            } else {
-                Color32::TRANSPARENT
-            },
+            text,
+            fill,
             stroke: Stroke::new(0.0, Color32::TRANSPARENT),
             radius: 5.0,
             size: None,
@@ -44,29 +38,7 @@ fn state_button_style(
     selected: bool,
     accent: Color32,
 ) -> (Color32, Color32, Stroke) {
-    let colors = palette(ui);
-    let dark = ui.visuals().dark_mode;
-    let text = match (selected, dark) {
-        (true, true) => Color32::WHITE,
-        (true, false) => accent,
-        (false, _) => colors.text,
-    };
-    let fill = match (selected, dark) {
-        (true, true) => accent.gamma_multiply(0.72),
-        // A selection must remain distinct from the neutral button fill,
-        // including inside a disabled settings row.
-        (true, false) => accent.gamma_multiply(0.32),
-        (false, _) => colors.control_surface,
-    };
-    let stroke = Stroke::new(
-        1.0,
-        match (selected, dark) {
-            (true, true) => accent,
-            (true, false) => accent.gamma_multiply(0.65),
-            (false, _) => colors.control_border,
-        },
-    );
-    (text, fill, stroke)
+    state_style(palette(ui), ui.visuals().dark_mode, selected, accent)
 }
 
 pub(crate) fn state_button(
@@ -96,7 +68,7 @@ pub(crate) fn state_button(
 
 pub(crate) fn mute_button(ui: &mut egui::Ui, muted: bool, label: &str) -> Response {
     let colors = palette(ui);
-    state_button(ui, muted, label, colors.red)
+    state_button(ui, muted, label, colors.danger_fill)
 }
 
 /// Same look as [`state_button`], exactly `size` wide and tall: the caller
@@ -135,11 +107,45 @@ pub(crate) fn action_button(ui: &mut egui::Ui, label: &str) -> Response {
         ui,
         false,
         label,
-        colors.blue,
+        colors.accent,
         SelectionButtonStyle {
             text: colors.text,
             fill: colors.control_surface,
             stroke: Stroke::new(1.0, colors.control_border),
+            radius: 5.0,
+            size: None,
+            min_width: STATE_BUTTON_MIN_WIDTH,
+            feedback: true,
+            elide: false,
+        },
+    )
+}
+
+/// A toggle that opens a panel, such as Details: "on" means the panel is
+/// open, shown as the accent text and frame on the neutral fill, so the
+/// solid accent stays with the tab of the panel below it.
+pub(crate) fn panel_toggle(ui: &mut egui::Ui, open: bool, label: &str) -> Response {
+    let colors = palette(ui);
+    selection_button(
+        ui,
+        open,
+        label,
+        colors.accent,
+        SelectionButtonStyle {
+            text: if open {
+                accent_text(colors)
+            } else {
+                colors.text
+            },
+            fill: colors.control_surface,
+            stroke: Stroke::new(
+                1.0,
+                if open {
+                    colors.accent
+                } else {
+                    colors.control_border
+                },
+            ),
             radius: 5.0,
             size: None,
             min_width: STATE_BUTTON_MIN_WIDTH,
@@ -156,14 +162,11 @@ pub(crate) fn name_button(ui: &mut egui::Ui, selected: bool, label: &str, size: 
     let colors = palette(ui);
     let visuals = ui.visuals();
     let (text, fill) = if selected {
-        (
-            if visuals.dark_mode {
-                colors.text
-            } else {
-                visuals.selection.stroke.color
-            },
-            visuals.selection.bg_fill,
-        )
+        if visuals.dark_mode {
+            (colors.text, visuals.selection.bg_fill)
+        } else {
+            (Color32::WHITE, colors.accent)
+        }
     } else {
         (colors.text, visuals.widgets.inactive.weak_bg_fill)
     };
@@ -171,7 +174,7 @@ pub(crate) fn name_button(ui: &mut egui::Ui, selected: bool, label: &str, size: 
         ui,
         selected,
         label,
-        colors.yellow,
+        colors.accent,
         SelectionButtonStyle {
             text,
             fill,
@@ -183,23 +186,6 @@ pub(crate) fn name_button(ui: &mut egui::Ui, selected: bool, label: &str, size: 
             elide: true,
         },
     )
-}
-
-/// Settings selections share one light-theme color, independent of section
-/// accents. Keep the original dark-theme colors and semantic warning buttons.
-pub(crate) fn setting_button_sized(
-    ui: &mut egui::Ui,
-    selected: bool,
-    label: &str,
-    dark_accent: Color32,
-    size: Vec2,
-) -> Response {
-    let accent = if ui.visuals().dark_mode {
-        dark_accent
-    } else {
-        palette(ui).green
-    };
-    state_button_sized(ui, selected, label, accent, size)
 }
 
 /// A choice between exclusive options: one dark trough, every option a
@@ -266,7 +252,7 @@ fn segment(
         ui.painter().rect_stroke(
             rect.shrink(0.5),
             4.0,
-            Stroke::new(1.0, colors.blue),
+            Stroke::new(1.0, colors.accent),
             StrokeKind::Inside,
         );
     }
@@ -395,8 +381,20 @@ fn paint_selection_button(
     selected: bool,
     label: &str,
     accent: Color32,
-    style: SelectionButtonStyle,
+    mut style: SelectionButtonStyle,
 ) -> Response {
+    let enabled = ui.is_enabled();
+    // A disabled button is drawn explicitly: quiet text, a flat surface and
+    // the weak frame, so enabled and disabled read apart in both themes
+    // without relying on egui's disabled alpha alone (which still applies
+    // around it).
+    if !enabled {
+        let colors = palette(ui);
+        style.text = colors.secondary;
+        style.fill = colors.surface_alt;
+        style.stroke = Stroke::new(1.0, colors.border);
+    }
+    let painter = ui.painter().clone();
     let padding = ui.spacing().button_padding.x;
     let size = rect.size();
     let galley = if style.elide {
@@ -405,9 +403,9 @@ fn paint_selection_button(
         ui.painter()
             .layout_no_wrap(label.to_owned(), button_font(ui), style.text)
     };
-    ui.painter().rect_filled(rect, style.radius, style.fill);
+    painter.rect_filled(rect, style.radius, style.fill);
     if style.stroke.width > 0.0 {
-        ui.painter().rect_stroke(
+        painter.rect_stroke(
             rect.shrink(0.5),
             style.radius,
             style.stroke,
@@ -416,10 +414,13 @@ fn paint_selection_button(
     }
     // Whole-pixel text origin, like a laid-out label, so the glyphs stay crisp.
     let text_origin = (rect.center() - galley.size() / 2.0).round_ui();
-    ui.painter().galley(text_origin, galley, style.text);
+    painter.galley(text_origin, galley, style.text);
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, label)
+        egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, label)
     });
+    if !enabled {
+        return response;
+    }
     if style.feedback {
         enhanced_click_feedback(ui, response, selected, accent)
     } else {

@@ -24,11 +24,11 @@ pub(crate) fn meter_widget_sized(ui: &mut egui::Ui, db: f32, width: f32, height:
         .clamp(0.0, 1.0);
     let top = egui::lerp(bar.bottom()..=bar.top(), normalized);
     let color = if db >= 9.5 {
-        colors.red
+        colors.danger
     } else if db >= -6.0 {
-        colors.yellow
+        colors.attention
     } else {
-        colors.green
+        colors.ok
     };
     ui.painter().rect_filled(
         Rect::from_min_max(Pos2::new(bar.left(), top), bar.right_bottom()),

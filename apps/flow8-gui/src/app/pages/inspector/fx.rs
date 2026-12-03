@@ -162,7 +162,7 @@ impl Flow8App {
         );
         ui.horizontal_wrapped(|ui| {
             for (index, label) in ["MAIN", "MON1", "MON2"].into_iter().enumerate() {
-                if state_button(ui, routes[index], label, colors.purple).clicked() {
+                if state_button(ui, routes[index], label, colors.accent).clicked() {
                     routes[index] = !routes[index];
                     setup_changed = true;
                 }

@@ -2,8 +2,8 @@ use super::inspector::fx_setup_values;
 use crate::app::{Flow8App, RoutingTab};
 use crate::i18n::{Language, UNKNOWN_VALUE, destination_name, waiting_for_device_text};
 use crate::metrics::{ROUTING_CONTENT_MAX_WIDTH, STATE_BUTTON_MIN_WIDTH, UiMetrics};
-use crate::theme::{add_enabled_ui_once, card_frame, palette, section_heading};
-use crate::widgets::{action_button, segmented_choice, setting_button_sized, state_button_sized};
+use crate::theme::{add_enabled_ui_once, card_frame, card_title, palette, section_heading};
+use crate::widgets::{action_button, segmented_choice, state_button_sized};
 use eframe::egui::containers::frame::Prepared;
 use eframe::egui::{self, Align, Color32, FontId, Layout, Vec2};
 use flow8_core::{KnownSetting, SemanticCommand};
@@ -69,7 +69,7 @@ impl Flow8App {
         let size = Vec2::new(tab_width.ceil(), self.metrics.control_height);
         ui.horizontal(|ui| {
             for (tab, label) in tabs {
-                if state_button_sized(ui, self.routing_tab == tab, label, colors.blue, size)
+                if state_button_sized(ui, self.routing_tab == tab, label, colors.accent, size)
                     .clicked()
                 {
                     self.routing_tab = tab;
@@ -132,7 +132,7 @@ impl Flow8App {
             ui,
             layout,
             language.tr("USB / BLUETOOTH", "USB / 蓝牙"),
-            colors.blue,
+            colors.accent,
             |ui| {
                 // One two-column grid: every switch sits in the same column,
                 // including the two USB-to-input routes whose "source →
@@ -152,7 +152,6 @@ impl Flow8App {
                             settings.usb_streaming.effective().copied(),
                             ready,
                             language,
-                            colors.blue,
                         ) {
                             self.dispatch(SemanticCommand::SetSetting(KnownSetting::UsbStreaming(
                                 value,
@@ -176,7 +175,7 @@ impl Flow8App {
                         ] {
                             grid_route_label(ui, layout, source, destination);
                             if let Some(value) =
-                                routing_switch(ui, layout, current, ready, language, colors.blue)
+                                routing_switch(ui, layout, current, ready, language)
                             {
                                 self.dispatch(SemanticCommand::SetSetting(setting(value)));
                             }
@@ -201,7 +200,7 @@ impl Flow8App {
                         ] {
                             grid_label(ui, layout, label);
                             if let Some(value) =
-                                routing_switch(ui, layout, current, ready, language, colors.blue)
+                                routing_switch(ui, layout, current, ready, language)
                             {
                                 self.dispatch(SemanticCommand::SetSetting(setting(value)));
                             }
@@ -226,7 +225,7 @@ impl Flow8App {
             ui,
             layout,
             language.tr("MONITOR / HEADPHONES", "监听 / 耳机"),
-            colors.green,
+            colors.ok,
             |ui| {
                 if let Some(value) = setting_row(
                     ui,
@@ -243,7 +242,6 @@ impl Flow8App {
                                 (MonitorRoutingSource::Usb12, "USB 1/2"),
                                 (MonitorRoutingSource::Usb34, "USB 3/4"),
                             ],
-                            colors.green,
                         )
                     },
                 ) {
@@ -262,7 +260,6 @@ impl Flow8App {
                             ready,
                             monitor_post,
                             [(false, "PRE"), (true, "POST")],
-                            colors.green,
                         )
                     },
                 ) {
@@ -274,7 +271,7 @@ impl Flow8App {
                     ui,
                     layout,
                     language.tr("MON1/2 Stereo Link", "MON1/2 立体声链接"),
-                    |ui| routing_switch(ui, layout, linked, ready, language, colors.green),
+                    |ui| routing_switch(ui, layout, linked, ready, language),
                 ) {
                     self.dispatch(SemanticCommand::SetSetting(
                         KnownSetting::MonitorStereoLink(value),
@@ -295,7 +292,6 @@ impl Flow8App {
                                 (HeadphoneSource::Main, "MAIN"),
                                 (HeadphoneSource::Monitor, "MONITOR"),
                             ],
-                            colors.green,
                         )
                     },
                 ) {
@@ -314,7 +310,6 @@ impl Flow8App {
                             ready,
                             tap,
                             [(TapPoint::PreFader, "PRE"), (TapPoint::PostFader, "POST")],
-                            colors.green,
                         )
                     },
                 ) {
@@ -334,7 +329,7 @@ impl Flow8App {
             ui,
             layout,
             language.tr("FX RETURNS", "FX 返回路由"),
-            colors.purple,
+            colors.fx,
             |ui| {
                 let mut unavailable = false;
                 for (index, fx) in [FxId::Fx1, FxId::Fx2].into_iter().enumerate() {
@@ -350,11 +345,11 @@ impl Flow8App {
                                     ["MAIN", "MON1", "MON2"].into_iter().enumerate()
                                 {
                                     let selected = routes.is_some_and(|values| values[route]);
-                                    if setting_button_sized(
+                                    if state_button_sized(
                                         ui,
                                         selected,
                                         label,
-                                        colors.purple,
+                                        colors.accent,
                                         Vec2::new(layout.fx_button_width, layout.row_height),
                                     )
                                     .clicked()
@@ -593,14 +588,7 @@ impl Flow8App {
                                 ),
                             ] {
                                 if let Some(value) = setting_row(ui, levels, label, |ui| {
-                                    routing_switch(
-                                        ui,
-                                        layout,
-                                        current,
-                                        ready,
-                                        language,
-                                        colors.secondary,
-                                    )
+                                    routing_switch(ui, layout, current, ready, language)
                                 }) {
                                     self.dispatch(SemanticCommand::SetSetting(setting(value)));
                                 }
@@ -745,7 +733,6 @@ fn routing_card(
     accent: Color32,
     content: impl FnOnce(&mut egui::Ui),
 ) -> Prepared {
-    let colors = palette(ui);
     let mut card = card_frame(ui)
         .corner_radius(6)
         .inner_margin(CARD_INSET as i8)
@@ -753,11 +740,7 @@ fn routing_card(
     let ui = &mut card.content_ui;
     ui.spacing_mut().item_spacing.x = layout.control_gap;
     ui.set_width((layout.column_width - 2.0 * (CARD_INSET + 1.0)).max(0.0));
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(3.0, 14.0), egui::Sense::hover());
-        ui.painter().rect_filled(rect, 1.0, accent);
-        ui.label(egui::RichText::new(title).strong().color(colors.text));
-    });
+    card_title(ui, title, accent);
     ui.add_space(6.0);
     content(ui);
     card
@@ -879,13 +862,14 @@ fn route_row<R>(
     .inner
 }
 
+/// Every routing switch and choice carries the one accent: a card's title
+/// strip keeps its identity color, its controls do not vary by card.
 fn routing_switch(
     ui: &mut egui::Ui,
     layout: RoutingLayout,
     value: Option<bool>,
     ready: bool,
     language: Language,
-    accent: Color32,
 ) -> Option<bool> {
     routing_toggle(
         ui,
@@ -893,7 +877,6 @@ fn routing_switch(
         value,
         ready,
         [language.tr("Off", "关闭"), language.tr("On", "开启")],
-        accent,
     )
 }
 
@@ -903,16 +886,15 @@ fn routing_toggle(
     value: Option<bool>,
     ready: bool,
     labels: [&str; 2],
-    accent: Color32,
 ) -> Option<bool> {
     let label = value.map_or(UNKNOWN_VALUE, |value| labels[usize::from(value)]);
     let clicked = ui
         .add_enabled_ui(ready && value.is_some(), |ui| {
-            setting_button_sized(
+            state_button_sized(
                 ui,
                 value == Some(true),
                 label,
-                accent,
+                palette(ui).accent,
                 Vec2::new(layout.switch_width, layout.row_height),
             )
             .clicked()
@@ -931,7 +913,6 @@ fn routing_choice<T: Copy + PartialEq, const N: usize>(
     ready: bool,
     value: Option<T>,
     choices: [(T, &str); N],
-    accent: Color32,
 ) -> Option<T> {
     let mut selected = None;
     add_enabled_ui_once(ui, ready && value.is_some(), |ui| {
@@ -939,7 +920,7 @@ fn routing_choice<T: Copy + PartialEq, const N: usize>(
             ui,
             value,
             choices,
-            accent,
+            palette(ui).accent,
             layout.choice_width,
             layout.row_height,
             layout.scale,

@@ -12,6 +12,7 @@ use crate::metrics::{
     stage_default_position,
 };
 use crate::theme::configure_style;
+use crate::theme::{accent_text, contrast, state_style, tab_style, theme_palette};
 use crate::widgets::{
     FADER_SCALE, FaderGesture, fader_level_text, fader_sized, fader_thumb_y, fader_value_at_y,
     parse_route_level, segmented_choice,
@@ -975,11 +976,9 @@ fn stage_cards_keep_their_mute_and_solo_buttons_inside() {
         app.status_bar(ui);
         app.stage_page(ui);
     });
-    let card_fill = [
-        egui::Color32::from_rgb(27, 30, 36),
-        egui::Color32::from_rgb(38, 36, 27),
-    ];
-    let button_fill = egui::Color32::from_rgb(37, 41, 48);
+    let dark = theme_palette(true);
+    let card_fill = [dark.surface_alt, dark.stage_selected_surface];
+    let button_fill = dark.control_surface;
     let mut cards = Vec::new();
     let mut buttons = Vec::new();
     for clipped in &output.shapes {
@@ -1071,6 +1070,92 @@ fn ui_scale_clamps_to_the_supported_range() {
     for size in [Vec2::new(1040.0, 700.0), Vec2::new(2560.0, 1080.0)] {
         assert_eq!(UiMetrics::calculate(size, 1.0, 1.0).ui_scale, 1.0);
         assert_eq!(UiMetrics::calculate(size, 1.0, 1.2).ui_scale, 1.2);
+    }
+}
+
+#[test]
+fn no_text_style_drops_below_twelve_points() {
+    for scale in [UI_SCALE_MIN, 0.9, 1.0, 1.25, UI_SCALE_MAX] {
+        let ui = UiMetrics::calculate(Vec2::new(1440.0, 920.0), 1.0, scale);
+        for size in [
+            ui.body_font,
+            ui.button_font,
+            ui.secondary_font,
+            ui.small_font,
+            ui.heading_font,
+            ui.title_font(),
+            ui.label_font(),
+        ] {
+            assert!(size >= 12.0, "{size} pt at {scale}");
+        }
+    }
+}
+
+#[test]
+fn state_button_styles_meet_wcag_contrast_in_both_themes() {
+    for dark in [true, false] {
+        let colors = theme_palette(dark);
+        // The three accents a state button can carry.
+        for (name, accent) in [
+            ("accent", colors.accent),
+            ("danger", colors.danger_fill),
+            ("attention", colors.attention),
+        ] {
+            for selected in [true, false] {
+                let (text, fill, _) = state_style(colors, dark, selected, accent);
+                let ratio = contrast(text, fill);
+                assert!(
+                    ratio >= 4.5,
+                    "{name} selected={selected} dark={dark}: {ratio:.2}:1 ({text:?} on {fill:?})"
+                );
+            }
+        }
+        // Fills are opaque: a selected control reads the same wherever it
+        // sits, which is what the contrast above assumes. In the light
+        // theme the fill is the saturated accent itself, never a tint.
+        let (_, fill, _) = state_style(colors, dark, true, colors.accent);
+        assert!(fill.is_opaque(), "{fill:?}");
+        if !dark {
+            assert_eq!(fill, colors.accent);
+            assert_eq!(
+                state_style(colors, dark, true, colors.danger).1,
+                colors.danger
+            );
+        }
+        // Blue and red take white text; amber the dark one.
+        for accent in [colors.accent, colors.danger] {
+            assert_eq!(
+                state_style(colors, dark, true, accent).0,
+                egui::Color32::WHITE
+            );
+        }
+        assert_ne!(
+            state_style(colors, dark, true, colors.attention).0,
+            egui::Color32::WHITE,
+            "amber carries dark text"
+        );
+        let (tab_text, tab_fill) = tab_style(colors, dark, true);
+        let tab_ratio = contrast(tab_text, tab_fill);
+        assert!(
+            tab_ratio >= 4.5,
+            "tab dark={dark}: {tab_ratio:.2}:1 ({tab_text:?} on {tab_fill:?})"
+        );
+        // A panel toggle on: accent text and frame on the neutral fill.
+        assert!(contrast(accent_text(colors), colors.control_surface) >= 4.5);
+        // Labels on the surfaces they sit on, and the quiet text on the
+        // trough of a segmented control.
+        for (name, color) in [
+            ("text", colors.text),
+            ("accent", colors.accent),
+            ("danger", colors.danger),
+            ("ok", colors.ok),
+            ("fx", colors.fx),
+        ] {
+            let ratio = contrast(color, colors.surface);
+            assert!(ratio >= 4.5, "{name} label dark={dark}: {ratio:.2}:1");
+        }
+        assert!(contrast(colors.text, colors.segment_trough) >= 4.5);
+        assert!(contrast(colors.secondary, colors.surface) >= 4.5);
     }
 }
 

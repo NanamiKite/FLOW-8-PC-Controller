@@ -398,7 +398,7 @@ pub(crate) fn committed_text(
     if draft.len() > maximum {
         ui.label(
             egui::RichText::new(language.tr("Name is too long", "名称过长"))
-                .color(colors.red)
+                .color(colors.danger)
                 .small(),
         );
     }
